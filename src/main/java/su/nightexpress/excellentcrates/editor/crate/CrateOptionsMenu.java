@@ -91,11 +91,10 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
         .build();
 
     private static final IconLocale LOCALE_LINKED_BLOCKS = LangEntry.iconBuilder("Editor.Button.Crate.LinkedBlocks")
-        .name("Linked Block")
-        .rawLore(DARK_GRAY.wrap("Press " + GOLD.wrap("[" + TagWrappers.KEY.apply("key.drop") + "]") + " to unlink.")).br()
-        .appendCurrent("Linked", GENERIC_STATE).br()
-        .appendInfo("Link the crate to a block by", "using the link tool.").br()
-        .appendInfo("Interacting with the linked block", "will preview and open the crate.").br()
+        .name("Linked Blocks")
+        .rawLore(DARK_GRAY.wrap("Press " + GOLD.wrap("[" + TagWrappers.KEY.apply("key.drop") + "]") + " to unlink all blocks.")).br()
+        .appendCurrent("Linked Blocks", GENERIC_AMOUNT).br()
+        .appendInfo("Use the link tool to link blocks", "that players can use to access the crate.").br()
         .appendClick("Click to get link tool")
         .build();
 
@@ -248,12 +247,13 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
 
         viewer.addItem(NightItem.fromType(Material.BEACON)
             .localized(LOCALE_LINKED_BLOCKS)
-            .replacement(replacer -> replacer.replace(GENERIC_STATE, () -> CoreLang.STATE_YES_NO.get(!crate.getBlockPositions().isEmpty())))
+            .replacement(replacer -> replacer
+                .replace(GENERIC_STATE, () -> CoreLang.STATE_YES_NO.get(!crate.getBlockPositions().isEmpty()))
+                .replace(GENERIC_AMOUNT, () -> String.valueOf(crate.getBlockPositions().size())))
             .toMenuItem().setSlots(15).setHandler((viewer1, event) -> {
                 if (event.getClick() == ClickType.DROP) {
-                    crate.removeHologram();
                     crate.clearBlockPositions();
-                    crate.markDirty();
+                    crate.removeHologram();
                     FoliaTasks.runAtPlayer(this.plugin, viewer.getPlayer(), flush);
                     return;
                 }

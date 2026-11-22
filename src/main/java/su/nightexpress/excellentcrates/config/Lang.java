@@ -123,6 +123,15 @@ public class Lang implements LangContainer {
 
 
 
+    public static final MessageLocale CRATE_LINK_TOOL_USAGE = LangEntry.builder("Crate.LinkTool.Usage").chatMessage(
+        GRAY.wrap("Hold the link tool in your main hand. Right-click blocks to link them. Sneak and right-click to finish."));
+
+    public static final MessageLocale CRATE_LINK_TOOL_LINKED = LangEntry.builder("Crate.LinkTool.Linked").chatMessage(
+        GRAY.wrap("Linked block to " + SOFT_GREEN.wrap(CRATE_NAME) + "."));
+
+    public static final MessageLocale CRATE_LINK_TOOL_ALREADY_LINKED = LangEntry.builder("Crate.LinkTool.AlreadyLinked").chatMessage(
+        SOFT_RED.wrap("This block is already linked to a crate."));
+
     public static final MessageLocale CRATE_OPEN_ERROR_INVENTORY_SPACE = LangEntry.builder("Crate.Open.Error.InventorySpace").titleMessage(
         SOFT_RED.wrap(BOLD.wrap("Inventory is Full!")),
         GRAY.wrap("Clean up inventory to open crates."),

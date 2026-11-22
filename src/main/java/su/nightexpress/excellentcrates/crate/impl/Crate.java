@@ -99,7 +99,7 @@ public class Crate implements ConfigBacked {
 
     private List<String> postOpenCommands;
 
-    private boolean dirty;
+    private volatile boolean dirty;
 
     public Crate(@NotNull CratesPlugin plugin, @NotNull Path path, @NotNull String id) {
         this.plugin = plugin;
@@ -108,7 +108,7 @@ public class Crate implements ConfigBacked {
 
         this.costMap = new LinkedHashMap<>();
         this.rewardMap = new LinkedHashMap<>();
-        this.blockPositions = new HashSet<>();
+        this.blockPositions = ConcurrentHashMap.newKeySet();
         this.milestones = new HashSet<>();
         this.description = new ArrayList<>();
     }
@@ -261,7 +261,7 @@ public class Crate implements ConfigBacked {
         return Files.exists(this.filePath);
     }
 
-    public void saveIfDirty() {
+    public synchronized void saveIfDirty() {
         if (this.dirty) {
             this.loadConfig().edit(this::write);
             this.dirty = false;
@@ -555,16 +555,22 @@ public class Crate implements ConfigBacked {
     }
 
     public void addBlockPosition(@NotNull Location location) {
-        WorldPos pos = WorldPos.from(location);
-
-        this.plugin.getCrateManager().removeCratePositions(this);
-        this.blockPositions.add(pos);
-        this.plugin.getCrateManager().addCratePositions(this);
+        this.tryAddBlockPosition(location);
     }
 
-    public void clearBlockPositions() {
+    public synchronized boolean tryAddBlockPosition(@NotNull Location location) {
+        WorldPos pos = WorldPos.from(location);
+        if (!this.plugin.getCrateManager().claimCratePosition(this, pos)) return false;
+
+        this.blockPositions.add(pos);
+        this.markDirty();
+        return true;
+    }
+
+    public synchronized void clearBlockPositions() {
         this.plugin.getCrateManager().removeCratePositions(this);
         this.blockPositions.clear();
+        this.markDirty();
     }
 
     /**

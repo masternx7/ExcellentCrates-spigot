@@ -62,9 +62,7 @@ public class CrateListener extends AbstractListener<CratesPlugin> {
         Crate crate = null;
 
         if (item != null && !item.getType().isAir()) {
-            if (block != null) {
-                if (this.manager.handleLinkToolInteraction(player, block, item, event)) return;
-            }
+            if (this.manager.handleLinkToolInteraction(player, block, item, event)) return;
 
             crate = this.manager.getCrateByItem(item);
         }

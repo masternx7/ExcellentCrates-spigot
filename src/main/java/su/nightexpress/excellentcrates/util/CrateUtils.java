@@ -57,8 +57,8 @@ public class CrateUtils {
             .hideAllComponents()
             .setDisplayName(TagWrappers.GOLD.and(TagWrappers.BOLD).wrap("Link Tool"))
             .setLore(Lists.newList(
-                TagWrappers.GRAY.wrap("Click a block to link it"),
-                TagWrappers.GRAY.wrap("with the crate!")
+                TagWrappers.GRAY.wrap("Right-click blocks to link them."),
+                TagWrappers.GRAY.wrap("Sneak and right-click to finish.")
             ));
     }
     @NotNull

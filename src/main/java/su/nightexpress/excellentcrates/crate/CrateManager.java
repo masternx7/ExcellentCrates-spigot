@@ -7,7 +7,9 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -20,6 +22,7 @@ import su.nightexpress.excellentcrates.api.opening.Opening;
 import su.nightexpress.excellentcrates.config.Config;
 import su.nightexpress.excellentcrates.config.Keys;
 import su.nightexpress.excellentcrates.config.Lang;
+import su.nightexpress.excellentcrates.config.Perms;
 import su.nightexpress.excellentcrates.crate.cost.Cost;
 import su.nightexpress.excellentcrates.crate.cost.CostDialogs;
 import su.nightexpress.excellentcrates.crate.effect.CrateEffect;
@@ -63,6 +66,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CrateManager extends AbstractManager<CratesPlugin> {
 
@@ -84,7 +88,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
 
         this.rarityByIdMap = new HashMap<>();
         this.crateByIdMap = new HashMap<>();
-        this.crateByPosMap = new HashMap<>();
+        this.crateByPosMap = new ConcurrentHashMap<>();
         this.previewByIdMap = new HashMap<>();
         this.previewCooldown = new HashMap<>();
     }
@@ -349,11 +353,15 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     }
 
     public void removeCratePositions(@NotNull Crate crate) {
-        crate.getBlockPositions().forEach(this.crateByPosMap::remove);
+        crate.getBlockPositions().forEach(pos -> this.crateByPosMap.remove(pos, crate));
     }
 
     public void addCratePositions(@NotNull Crate crate) {
         crate.getBlockPositions().forEach(pos -> this.crateByPosMap.put(pos, crate));
+    }
+
+    public boolean claimCratePosition(@NotNull Crate crate, @NotNull WorldPos pos) {
+        return this.crateByPosMap.putIfAbsent(pos, crate) == null;
     }
 
     public void createCrate(@NotNull String id) {
@@ -399,6 +407,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         ItemStack itemStack = Config.CRATE_LINK_TOOL.get().getItemStack();
         PDCUtil.set(itemStack, Keys.linkToolCrateId, crate.getId());
         Players.addItem(player, itemStack);
+        Lang.CRATE_LINK_TOOL_USAGE.message().send(player);
     }
 
     /*public boolean isLinkTool(@NotNull ItemStack itemStack) {
@@ -410,23 +419,33 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         return PDCUtil.getString(itemStack, Keys.linkToolCrateId).map(this::getCrateById).orElse(null);
     }*/
 
-    public boolean handleLinkToolInteraction(@NotNull Player player, @NotNull Block block, @NotNull ItemStack itemStack, @NotNull PlayerInteractEvent event) {
+    public boolean handleLinkToolInteraction(@NotNull Player player, @Nullable Block block, @NotNull ItemStack itemStack, @NotNull PlayerInteractEvent event) {
         String crateId = PDCUtil.getString(itemStack, Keys.linkToolCrateId).orElse(null);
         if (crateId == null) return false;
 
-        itemStack.setAmount(0);
         event.setUseItemInHand(Event.Result.DENY);
         event.setUseInteractedBlock(Event.Result.DENY);
 
-        Crate crate = this.getCrateById(crateId);
-        if (crate != null) {
-            crate.clearBlockPositions();
-            crate.addBlockPosition(block.getLocation());
-            crate.recreateHologram();
-            crate.markDirty();
-            this.plugin.getEditorManager().openOptionsMenu(player, crate);
-        }
+        Action action = event.getAction();
+        if (event.getHand() != EquipmentSlot.HAND || (action != Action.RIGHT_CLICK_BLOCK && action != Action.RIGHT_CLICK_AIR)) return true;
+        if (!player.hasPermission(Perms.COMMAND_EDITOR)) return true;
 
+        Crate crate = this.getCrateById(crateId);
+        if (crate == null || player.isSneaking()) {
+            player.getInventory().setItemInMainHand(null);
+            if (crate != null) this.plugin.getEditorManager().openOptionsMenu(player, crate);
+            return true;
+        }
+        if (block == null) return true;
+
+        if (crate.tryAddBlockPosition(block.getLocation())) {
+            crate.recreateHologram();
+            Lang.CRATE_LINK_TOOL_LINKED.message().send(player, replacer -> replacer
+                .replace(Placeholders.CRATE_NAME, crate.getName()));
+        }
+        else {
+            Lang.CRATE_LINK_TOOL_ALREADY_LINKED.message().send(player);
+        }
         return true;
     }
 
