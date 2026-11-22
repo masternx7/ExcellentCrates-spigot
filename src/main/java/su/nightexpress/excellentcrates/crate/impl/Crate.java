@@ -51,6 +51,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -64,50 +66,52 @@ public class Crate implements ConfigBacked {
     private final String       id;
 
     private final Set<WorldPos>                 blockPositions;
+    private final Set<UUID>                     entityIds;
     private final Set<Milestone>                milestones;
     private final Map<String, Cost>             costMap;
     private final LinkedHashMap<String, Reward> rewardMap;
 
-    private String      name;
-    private List<String> description;
-    private AdaptedItem  item;
-    private boolean      itemStackable;
+    private volatile String      name;
+    private volatile List<String> description;
+    private volatile AdaptedItem  item;
+    private volatile boolean      itemStackable;
 
-    private boolean previewEnabled;
-    private String  previewId;
-    private boolean openingEnabled;
-    private String  openingId;
+    private volatile boolean previewEnabled;
+    private volatile String  previewId;
+    private volatile boolean openingEnabled;
+    private volatile String  openingId;
 
-    private boolean openingCooldownEnabled;
-    private int openingCooldownTime;
-    private int openingLimitAmount;
+    private volatile boolean openingCooldownEnabled;
+    private volatile int openingCooldownTime;
+    private volatile int openingLimitAmount;
 
-    private boolean permissionRequired;
+    private volatile boolean permissionRequired;
 
-    private boolean milestonesRepeatable;
-    private boolean     pushbackEnabled;
+    private volatile boolean milestonesRepeatable;
+    private volatile boolean     pushbackEnabled;
 
-    private boolean hologramEnabled;
-    private String  hologramTemplateId;
-    private double  hologramYOffset;
+    private volatile boolean hologramEnabled;
+    private volatile String  hologramTemplateId;
+    private volatile double  hologramYOffset;
 
-    private boolean effectEnabled;
-    private String      effectType;
-    private UniParticle effectParticle;
+    private volatile boolean effectEnabled;
+    private volatile String      effectType;
+    private volatile UniParticle effectParticle;
 
-    private List<String> postOpenCommands;
+    private volatile List<String> postOpenCommands;
 
-    private boolean dirty;
+    private final AtomicBoolean dirty = new AtomicBoolean();
 
     public Crate(@NotNull CratesPlugin plugin, @NotNull Path path, @NotNull String id) {
         this.plugin = plugin;
         this.filePath = path;
         this.id = id;
 
-        this.costMap = new LinkedHashMap<>();
+        this.costMap = Collections.synchronizedMap(new LinkedHashMap<>());
         this.rewardMap = new LinkedHashMap<>();
-        this.blockPositions = new HashSet<>();
-        this.milestones = new HashSet<>();
+        this.blockPositions = ConcurrentHashMap.newKeySet();
+        this.entityIds = ConcurrentHashMap.newKeySet();
+        this.milestones = ConcurrentHashMap.newKeySet();
         this.description = new ArrayList<>();
     }
 
@@ -140,7 +144,7 @@ public class Crate implements ConfigBacked {
         if (config.contains("Item")) {
             ItemStack itemStack = config.getCosmeticItem("Item").getItemStack();
             AdaptedItem provider = ItemHelper.vanilla(itemStack);
-            config.set("ItemProvider", provider);
+            ItemHelper.write(config, "ItemProvider", provider);
             config.remove("Item");
         }
         if (!config.contains("Preview")) {
@@ -220,7 +224,19 @@ public class Crate implements ConfigBacked {
         });
 
         this.blockPositions.addAll(config.getStringList("Block.Positions").stream().map(WorldPos::deserialize).toList());
-        if (!Config.isCrateInAirBlocksAllowed()) {
+
+        // Migrate legacy Shulkers list to the generic Entities list.
+        Set<String> storedEntityIds = new LinkedHashSet<>(config.getStringList("Shulkers"));
+        storedEntityIds.addAll(config.getStringList("Entities"));
+        for (String id : storedEntityIds) {
+            try {
+                this.entityIds.add(UUID.fromString(id));
+            }
+            catch (IllegalArgumentException exception) {
+                this.plugin.warn("Invalid entity UUID for crate '" + this.getId() + "': " + id);
+            }
+        }
+        if (!CratesPlugin.isRegionThreaded() && !Config.isCrateInAirBlocksAllowed()) {
             this.blockPositions.removeIf(pos -> {
                 Block block = pos.toBlock();
                 return block != null && block.isEmpty();
@@ -257,10 +273,14 @@ public class Crate implements ConfigBacked {
         this.saveIfDirty();
     }
 
-    public void saveIfDirty() {
-        if (this.dirty) {
+    public synchronized void saveIfDirty() {
+        if (!this.dirty.getAndSet(false)) return;
+        try {
             this.loadConfig().edit(this::write);
-            this.dirty = false;
+        }
+        catch (RuntimeException exception) {
+            this.markDirty();
+            throw exception;
         }
     }
 
@@ -273,7 +293,7 @@ public class Crate implements ConfigBacked {
     private void writeSettings(@NotNull FileConfig config) {
         config.set("Name", this.name);
         config.set("Description", this.description);
-        config.set("ItemProvider", this.item);
+        ItemHelper.write(config, "ItemProvider", this.item);
         config.set("ItemStackable", this.itemStackable);
         config.set("Permission_Required", this.permissionRequired);
 
@@ -290,6 +310,8 @@ public class Crate implements ConfigBacked {
         this.getCosts().forEach(cost -> config.set("CostOptions." + cost.getId(), cost));
 
         config.set("Block.Positions", this.blockPositions.stream().map(WorldPos::serialize).toList());
+        config.set("Entities", this.entityIds.stream().map(UUID::toString).sorted().toList());
+        config.remove("Shulkers");
         config.set("Block.Pushback.Enabled", this.pushbackEnabled);
         config.set("Block.Hologram.Enabled", this.hologramEnabled);
         config.set("Block.Hologram.Template", this.hologramTemplateId);
@@ -345,14 +367,14 @@ public class Crate implements ConfigBacked {
             collector.report("Post-Open Command '" + command + "' does no exist.");
         });
 
-        this.costMap.values().forEach(cost -> {
+        this.getCosts().forEach(cost -> {
             ProblemReporter reporter = cost.collectProblems();
             if (reporter.isEmpty()) return;
 
             collector.children("Problems in '" + cost.getId() + "' cost option.", reporter);
         });
 
-        this.rewardMap.values().forEach(reward -> {
+        this.getRewards().forEach(reward -> {
             ProblemReporter reporter = reward.collectProblems();
             if (reporter.isEmpty()) return;
 
@@ -415,7 +437,7 @@ public class Crate implements ConfigBacked {
         }
     }
 
-    public boolean hasRewards() {
+    public synchronized boolean hasRewards() {
         return !this.rewardMap.isEmpty();
     }
 
@@ -461,15 +483,15 @@ public class Crate implements ConfigBacked {
         return template == null ? Collections.emptyList() : template.getText();
     }
 
-    public boolean hasRewards(@NotNull Player player) {
+    public synchronized boolean hasRewards(@NotNull Player player) {
         return this.hasRewards(player, null);
     }
 
-    public boolean hasRewards(@NotNull Rarity rarity) {
+    public synchronized boolean hasRewards(@NotNull Rarity rarity) {
         return this.hasRewards(null, rarity);
     }
 
-    public boolean hasRewards(@Nullable Player player, @Nullable Rarity rarity) {
+    public synchronized boolean hasRewards(@Nullable Player player, @Nullable Rarity rarity) {
         return !this.getRewards(player, rarity).isEmpty();
     }
 
@@ -517,19 +539,48 @@ public class Crate implements ConfigBacked {
     }
 
     public void addBlockPosition(@NotNull Location location) {
-        WorldPos pos = WorldPos.from(location);
-
-        this.plugin.getCrateManager().removeCratePositions(this);
-        this.blockPositions.add(pos);
-        this.plugin.getCrateManager().addCratePositions(this);
+        this.linkBlockPosition(location);
     }
 
-    public void clearBlockPositions() {
+    public synchronized boolean linkBlockPosition(@NotNull Location location) {
+        WorldPos pos = WorldPos.from(location);
+        if (!this.plugin.getCrateManager().claimCratePosition(pos, this)) return false;
+        if (this.blockPositions.add(pos)) this.markDirty();
+        return true;
+    }
+
+    public synchronized boolean removeBlockPosition(@NotNull WorldPos pos) {
+        return this.blockPositions.remove(pos);
+    }
+
+    public synchronized void clearBlockPositions() {
         this.plugin.getCrateManager().removeCratePositions(this);
         this.blockPositions.clear();
     }
 
-    public int countRewards() {
+    public synchronized boolean linkEntity(@NotNull UUID entityId) {
+        if (!this.plugin.getCrateManager().claimEntity(entityId, this)) return false;
+        if (this.entityIds.add(entityId)) this.markDirty();
+        return true;
+    }
+
+    public synchronized void clearLinks() {
+        this.clearBlockPositions();
+        this.plugin.getCrateManager().removeEntityLinks(this);
+        this.entityIds.clear();
+        this.markDirty();
+    }
+
+    @NotNull
+    public Set<UUID> getEntityIds() {
+        return Set.copyOf(this.entityIds);
+    }
+
+    public int countLinks() {
+        return this.blockPositions.size() + this.entityIds.size();
+    }
+
+    public synchronized int countRewards() {
         return this.rewardMap.size();
     }
 
@@ -542,7 +593,7 @@ public class Crate implements ConfigBacked {
     }
 
     public void markDirty() {
-        this.dirty = true;
+        this.dirty.set(true);
     }
 
     public boolean hasFile() {
@@ -824,12 +875,12 @@ public class Crate implements ConfigBacked {
     }
 
     @NotNull
-    public Set<String> getRewardIds() {
+    public synchronized Set<String> getRewardIds() {
         return new LinkedHashSet<>(this.rewardMap.keySet());
     }
 
     @NotNull
-    public Set<Reward> getRewards() {
+    public synchronized Set<Reward> getRewards() {
         return new LinkedHashSet<>(this.rewardMap.values());
     }
 
@@ -854,14 +905,14 @@ public class Crate implements ConfigBacked {
         return new ArrayList<>(this.getRewards().stream().filter(predicate).toList());
     }
 
-    public void setRewards(@NotNull List<Reward> rewards) {
+    public synchronized void setRewards(@NotNull List<Reward> rewards) {
         this.rewardMap.clear();
         this.rewardMap.putAll(rewards.stream().collect(
             Collectors.toMap(Reward::getId, Function.identity(), (has, add) -> add, LinkedHashMap::new)));
     }
 
     @Nullable
-    public Reward getReward(@NotNull String id) {
+    public synchronized Reward getReward(@NotNull String id) {
         return this.rewardMap.get(id.toLowerCase());
     }
 
@@ -871,7 +922,7 @@ public class Crate implements ConfigBacked {
         return milestone == null ? null : milestone.getReward();
     }
 
-    public void addReward(@NotNull Reward reward) {
+    public synchronized void addReward(@NotNull Reward reward) {
         this.rewardMap.put(reward.getId(), reward);
     }
 
@@ -880,7 +931,7 @@ public class Crate implements ConfigBacked {
         this.plugin.getDataManager().handleRewardRemoval(reward);
     }
 
-    public void removeReward(@NotNull String id) {
+    public synchronized void removeReward(@NotNull String id) {
         this.rewardMap.remove(id);
     }
 

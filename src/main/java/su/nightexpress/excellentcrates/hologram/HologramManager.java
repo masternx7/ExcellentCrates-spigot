@@ -1,11 +1,13 @@
 package su.nightexpress.excellentcrates.hologram;
 
+import com.github.Anon8281.universalScheduler.scheduling.tasks.MyScheduledTask;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 import su.nightexpress.excellentcrates.CratesPlugin;
 import su.nightexpress.excellentcrates.config.Config;
 import su.nightexpress.excellentcrates.crate.impl.Crate;
@@ -24,16 +26,18 @@ import su.nightexpress.nightcore.util.Plugins;
 import su.nightexpress.nightcore.util.placeholder.Replacer;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class HologramManager extends AbstractManager<CratesPlugin> {
 
     private final Map<String, FakeDisplay> displayMap;
 
-    private HologramHandler handler;
+    private volatile HologramHandler handler;
+    private MyScheduledTask updateTask;
 
     public HologramManager(@NotNull CratesPlugin plugin) {
         super(plugin);
-        this.displayMap = new HashMap<>();
+        this.displayMap = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -41,16 +45,25 @@ public class HologramManager extends AbstractManager<CratesPlugin> {
         if (this.detectHandler()) {
             this.addListener(new HologramListener(this.plugin, this));
 
-            this.addAsyncTask(this::tickHolograms, Config.CRATE_HOLOGRAM_UPDATE_INTERVAL.get());
+            long interval = Config.CRATE_HOLOGRAM_UPDATE_INTERVAL.get() * 20L;
+            if (interval > 0) {
+                this.updateTask = this.plugin.getTaskScheduler().runTaskTimer(this::tickHolograms, interval, interval);
+            }
         }
     }
 
     @Override
     protected void onShutdown() {
-        this.displayMap.values().forEach(this::discard);
-        this.displayMap.clear();
-
+        if (this.updateTask != null) this.updateTask.cancel();
+        HologramHandler activeHandler = this.handler;
         this.handler = null;
+        if (activeHandler != null) {
+            this.displayMap.values().forEach(display -> display.getGroups().forEach(group -> {
+                Set<Integer> ids = group.getEntityIDs();
+                if (!ids.isEmpty()) activeHandler.sendDestroyEntityPacket(ids);
+            }));
+        }
+        this.displayMap.clear();
     }
 
     private boolean detectHandler() {
@@ -82,11 +95,6 @@ public class HologramManager extends AbstractManager<CratesPlugin> {
         return this.handler != null;
     }
 
-    @Nullable
-    private FakeDisplay getDisplay(@NotNull Crate crate) {
-        return this.displayMap.get(crate.getId());
-    }
-
     public void disableBlockHologram(@NotNull Crate crate, @NotNull WorldPos blockPos) {
         this.toggleBlockHologram(crate, blockPos, false);
     }
@@ -96,23 +104,16 @@ public class HologramManager extends AbstractManager<CratesPlugin> {
     }
 
     private void toggleBlockHologram(@NotNull Crate crate, @NotNull WorldPos blockPos, boolean enabled) {
-        FakeDisplay display = this.getDisplay(crate);
-        if (display == null) return;
+        if (!this.hasHandler() || !crate.isHologramEnabled()) return;
 
-        FakeEntityGroup group = display.getGroup(blockPos);
-        if (group == null) return;
+        FakeDisplay display = this.displayMap.computeIfAbsent(crate.getId(), key -> new FakeDisplay());
+        FakeEntityGroup group = display.getGroupOrCreate(blockPos);
+        if (enabled) group.show();
+        else group.hide();
 
-        group.setDisabled(!enabled);
-
-        if (group.isDisabled()) {
-            this.discard(group);
-        }
-        else {
-            this.render(crate);
-        }
+        if (group.isDisabled()) this.discard(group);
+        else this.render(crate);
     }
-
-
 
     public void removeForViewer(@NotNull Player player) {
         this.displayMap.values().forEach(display -> this.removeForViewer(player, display));
@@ -123,11 +124,11 @@ public class HologramManager extends AbstractManager<CratesPlugin> {
     }
 
     public void removeForViewer(@NotNull Player player, @NotNull FakeEntityGroup group) {
-        group.removeViewer(player);
-        this.handler.sendDestroyEntityPacket(player, group.getEntityIDs());
+        HologramHandler activeHandler = this.handler;
+        if (group.removeViewer(player) && activeHandler != null) {
+            activeHandler.sendDestroyEntityPacket(player, group.getEntityIDs());
+        }
     }
-
-
 
     public void discard(@NotNull Crate crate) {
         FakeDisplay display = this.displayMap.remove(crate.getId());
@@ -141,93 +142,121 @@ public class HologramManager extends AbstractManager<CratesPlugin> {
     }
 
     public void discard(@NotNull FakeEntityGroup group) {
-        group.clearViewers();
-        this.handler.sendDestroyEntityPacket(group.getEntityIDs());
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (group.isViewer(player)) this.plugin.onEntityThread(player, () -> this.removeForViewer(player, group));
+        }
     }
 
-
-
     public void render(@NotNull Crate crate) {
-        this.createIfAbsent(crate);
-
-        FakeDisplay display = this.getDisplay(crate);
-        if (display == null) return;
+        if (!this.hasHandler() || !crate.isHologramEnabled()) return;
 
         List<String> text = Replacer.create().replace(crate.replacePlaceholders()).apply(crate.getHologramText().reversed());
         if (text.isEmpty()) return;
 
-        for (FakeEntityGroup group : display.getGroups()) {
-            if (group.isDisabled()) continue;
-
-            WorldPos blockPosition = group.getBlockPosition();
-            World world = blockPosition.getWorld();
-            Location location = blockPosition.toLocation();
-
-            if (!blockPosition.isChunkLoaded() || world == null || location == null) {
-                this.discard(group); // Remove all viewers and send entity destroy packet.
-                continue;
-            }
-
-            List<Player> players = new ArrayList<>(world.getPlayers());
-            players.removeIf(player -> {
-                if (CrateUtils.isInEffectRange(player, location)) return false;
-
-                this.removeForViewer(player, group);
-                return true;
-            });
-
-            if (players.isEmpty()) {
-                this.discard(group); // Remove all viewers and send entity destroy packet.
-                continue;
-            }
-
-            players.forEach(player -> {
-                boolean needSpawn = !group.isViewer(player);
-
-                List<String> hologramText = Replacer.create().replacePlaceholderAPI(player).apply(text);
-                List<FakeEntity> holograms = group.getEntities();
-                for (int index = 0; index < holograms.size(); index++) {
-                    // Fix for fake entity's text not being updated/replaced when text size is less than holograms amount, so force it to empty string.
-                    String line = index >= hologramText.size() ? "" : hologramText.get(index);
-                    FakeEntity entity = holograms.get(index);
-                    this.handler.sendHologramPackets(player, entity, needSpawn, line);
-                }
-
-                group.addViewer(player);
-            });
-        }
-    }
-
-    private void createIfAbsent(@NotNull Crate crate) {
-        if (!this.hasHandler()) return;
-        if (this.displayMap.containsKey(crate.getId())) return;
-
-        List<String> originText = crate.getHologramText();
-        if (originText.isEmpty()) return;
-
-        FakeDisplay display = new FakeDisplay();
-
+        FakeDisplay display = this.displayMap.computeIfAbsent(crate.getId(), key -> new FakeDisplay());
+        List<? extends Player> players = List.copyOf(Bukkit.getOnlinePlayers());
         double yOffset = crate.getHologramYOffset() + 0.2;
         double lineGap = Config.CRATE_HOLOGRAM_LINE_GAP.get();
 
-        crate.getBlockPositions().forEach(blockPos -> {
-            Block block = blockPos.toBlock();
-            if (block == null) return;
-
-            double height = block.getBoundingBox().getHeight() / 2D + yOffset;
-
-            // Allocate ID values for our fake entities, so there is no clash with new server entities.
-
+        for (WorldPos blockPos : crate.getBlockPositions()) {
+            Location location = blockPos.toLocation();
             FakeEntityGroup group = display.getGroupOrCreate(blockPos);
+            if (location == null) {
+                this.discard(group);
+                continue;
+            }
 
-            for (int index = 0; index < originText.size(); index++) {
-                double gap = lineGap * index;
+            this.plugin.onRegionThread(location, () -> {
+                if (!this.isCurrent(crate, display, group)) return;
+                if (!blockPos.isChunkLoaded()) {
+                    this.discard(group);
+                    return;
+                }
 
-                Location location = LocationUtil.setCenter3D(block.getLocation()).add(0, height + gap, 0);
-                group.addEntity(FakeEntity.create(location));
+                if (group.getEntities().isEmpty()) {
+                    Block block = location.getBlock();
+                    double height = block.getBoundingBox().getHeight() / 2D + yOffset;
+                    List<FakeEntity> entities = new ArrayList<>();
+                    for (int index = 0; index < text.size(); index++) {
+                        Location line = LocationUtil.setCenter3D(location.clone()).add(0, height + lineGap * index, 0);
+                        entities.add(FakeEntity.create(line));
+                    }
+                    group.setEntities(entities);
+                }
+
+                for (Player player : players) {
+                    this.plugin.onEntityThread(player, () -> this.renderForViewer(crate, display, group, location, text, player));
+                }
+            });
+        }
+
+        for (UUID entityId : crate.getEntityIds()) {
+            this.renderEntityHologram(crate, display, entityId, text, players, yOffset, lineGap);
+        }
+    }
+
+    private void renderEntityHologram(@NotNull Crate crate, @NotNull FakeDisplay display, @NotNull UUID entityId,
+                                      @NotNull List<String> text, @NotNull List<? extends Player> players,
+                                      double yOffset, double lineGap) {
+        Entity entity = Bukkit.getEntity(entityId);
+        if (entity == null) {
+            FakeEntityGroup group = display.getEntityGroup(entityId);
+            if (group != null) this.discard(group);
+            return;
+        }
+
+        this.plugin.onEntityThread(entity, () -> {
+            if (!entity.isValid()) {
+                FakeEntityGroup group = display.getEntityGroup(entityId);
+                if (group != null) this.discard(group);
+                return;
+            }
+
+            Location location = entity.getLocation();
+            FakeEntityGroup group = display.getEntityGroupOrCreate(entityId, WorldPos.from(location));
+            if (!this.isCurrent(crate, display, group)) return;
+
+            if (group.getEntities().isEmpty()) {
+                BoundingBox bounds = entity.getBoundingBox();
+                double height = bounds.getHeight();
+                if (height <= 0D) height = 1D; // Display entities have no server-side bounding box.
+
+                List<FakeEntity> entities = new ArrayList<>();
+                for (int index = 0; index < text.size(); index++) {
+                    Location line = location.clone().add(0, height + yOffset + lineGap * index, 0);
+                    entities.add(FakeEntity.create(line));
+                }
+                group.setEntities(entities);
+            }
+
+            for (Player player : players) {
+                this.plugin.onEntityThread(player, () -> this.renderForViewer(crate, display, group, location, text, player));
             }
         });
+    }
 
-        this.displayMap.put(crate.getId(), display);
+    private boolean isCurrent(@NotNull Crate crate, @NotNull FakeDisplay display, @NotNull FakeEntityGroup group) {
+        return this.displayMap.get(crate.getId()) == display && crate.isHologramEnabled() && !group.isDisabled();
+    }
+
+    private void renderForViewer(@NotNull Crate crate, @NotNull FakeDisplay display, @NotNull FakeEntityGroup group,
+                                 @NotNull Location location, @NotNull List<String> text, @NotNull Player player) {
+        HologramHandler activeHandler = this.handler;
+        if (activeHandler == null || !this.isCurrent(crate, display, group)) return;
+        if (!CrateUtils.isInEffectRange(player, location)) {
+            this.removeForViewer(player, group);
+            return;
+        }
+
+        List<String> hologramText = Replacer.create().replacePlaceholderAPI(player).apply(text);
+        boolean needSpawn = !group.isViewer(player);
+        List<FakeEntity> holograms = group.getEntities();
+        for (int index = 0; index < holograms.size(); index++) {
+            String line = index >= hologramText.size() ? "" : hologramText.get(index);
+            activeHandler.sendHologramPackets(player, holograms.get(index), needSpawn, line);
+        }
+
+        group.addViewer(player);
+        if (!this.isCurrent(crate, display, group)) this.removeForViewer(player, group);
     }
 }

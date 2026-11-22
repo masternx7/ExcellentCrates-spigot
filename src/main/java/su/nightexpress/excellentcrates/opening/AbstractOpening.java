@@ -32,7 +32,7 @@ public abstract class AbstractOpening implements Opening {
     protected final List<Reward> rewards;
 
     protected long    tickCount;
-    protected boolean running;
+    protected volatile boolean running;
     protected boolean refundable;
 
     public AbstractOpening(@NotNull CratesPlugin plugin, @NotNull Player player, @NotNull CrateSource source, @Nullable Cost cost) {
@@ -148,7 +148,7 @@ public abstract class AbstractOpening implements Opening {
             );
 
             List<String> postOpenCommands = Replacer.create().replace(this.crate.replacePlaceholders()).apply(this.crate.getPostOpenCommands());
-            Players.dispatchCommands(this.player, postOpenCommands);
+            this.plugin.dispatchCrateCommands(this.player, postOpenCommands);
 
             this.plugin.getUserManager().save(user);
         }

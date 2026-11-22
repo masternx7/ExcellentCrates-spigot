@@ -12,8 +12,6 @@ import su.nightexpress.nightcore.util.LocationUtil;
 import su.nightexpress.nightcore.util.NumberUtil;
 import su.nightexpress.nightcore.util.geodata.pos.BlockPos;
 
-import java.lang.ref.Reference;
-import java.lang.ref.WeakReference;
 import java.util.Objects;
 
 public class WorldPos {
@@ -22,8 +20,6 @@ public class WorldPos {
 
     private final int x, y, z;
     private final String worldName;
-
-    private Reference<World> worldReference;
 
     public WorldPos(@NotNull String worldName, @NotNull BlockPos blockPos) {
         this(worldName, blockPos.getX(), blockPos.getY(), blockPos.getZ());
@@ -82,13 +78,7 @@ public class WorldPos {
 
     @Nullable
     public World getWorld() {
-        if (this.worldReference == null || this.worldReference.get() == null) {
-            World world = Bukkit.getWorld(this.worldName);
-            if (world != null) {
-                this.worldReference = new WeakReference<>(world);
-            }
-        }
-        return this.worldReference == null ? null : this.worldReference.get();
+        return Bukkit.getWorld(this.worldName);
     }
 
     @NotNull

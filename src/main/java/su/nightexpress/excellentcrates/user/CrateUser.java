@@ -9,6 +9,7 @@ import su.nightexpress.nightcore.db.AbstractUser;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CrateUser extends AbstractUser {
 
@@ -32,9 +33,9 @@ public class CrateUser extends AbstractUser {
                      @NotNull Map<String, Integer> keysOnHold,
                      @NotNull Map<String, UserCrateData> crateDataMap) {
         super(uuid, name, dateCreated, lastOnline);
-        this.keys = keys;
-        this.keysOnHold = keysOnHold;
-        this.crateDataMap = new HashMap<>(crateDataMap);
+        this.keys = new ConcurrentHashMap<>(keys);
+        this.keysOnHold = new ConcurrentHashMap<>(keysOnHold);
+        this.crateDataMap = new ConcurrentHashMap<>(crateDataMap);
     }
 
     @NotNull
@@ -63,7 +64,7 @@ public class CrateUser extends AbstractUser {
     }
 
     public void addKeys(@NotNull String id, int amount) {
-        this.setKeys(id, this.countKeys(id) + amount);
+        this.keys.compute(id.toLowerCase(), (key, previous) -> Math.max(0, (previous == null ? 0 : previous) + amount));
     }
 
     public void takeKeys(@NotNull String id, int amount) {
@@ -96,7 +97,7 @@ public class CrateUser extends AbstractUser {
     }
 
     public void addKeysOnHold(@NotNull String id, int amount) {
-        this.keysOnHold.put(id.toLowerCase(), Math.max(0, this.getKeysOnHold(id) + amount));
+        this.keysOnHold.compute(id.toLowerCase(), (key, previous) -> Math.max(0, (previous == null ? 0 : previous) + amount));
     }
 
     public int getKeysOnHold(@NotNull String id) {

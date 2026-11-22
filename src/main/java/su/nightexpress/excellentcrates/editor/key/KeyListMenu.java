@@ -20,7 +20,7 @@ import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.data.Filled;
 import su.nightexpress.nightcore.ui.menu.data.MenuFiller;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 
 import java.util.Comparator;
@@ -29,7 +29,7 @@ import java.util.stream.IntStream;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.GREEN;
 
-public class KeyListMenu extends LinkedMenu<CratesPlugin, KeyManager> implements Filled<CrateKey>, LangContainer {
+public class KeyListMenu extends LinkedCrateMenu<KeyManager> implements Filled<CrateKey>, LangContainer {
 
     private static final IconLocale LOCALE_CREATION = LangEntry.iconBuilder("Editor.Button.Keys.Create")
         .accentColor(GREEN)
@@ -55,7 +55,7 @@ public class KeyListMenu extends LinkedMenu<CratesPlugin, KeyManager> implements
         this.plugin.injectLang(this);
 
         this.addItem(MenuItem.buildReturn(this, 40, (viewer, event) -> {
-            this.runNextTick(() -> this.plugin.getEditorManager().openEditor(viewer.getPlayer()));
+            this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openEditor(viewer.getPlayer()));
         }));
         this.addItem(MenuItem.buildNextPage(this, 44));
         this.addItem(MenuItem.buildPreviousPage(this, 36));
@@ -86,7 +86,7 @@ public class KeyListMenu extends LinkedMenu<CratesPlugin, KeyManager> implements
                 );
         });
         autoFill.setItemClick(key -> (viewer1, event) -> {
-            this.runNextTick(() -> plugin.getEditorManager().openKeyOptions(viewer1.getPlayer(), key));
+            this.plugin.nextTick(viewer1.getPlayer(), () -> plugin.getEditorManager().openKeyOptions(viewer1.getPlayer(), key));
         });
 
         return autoFill.build();

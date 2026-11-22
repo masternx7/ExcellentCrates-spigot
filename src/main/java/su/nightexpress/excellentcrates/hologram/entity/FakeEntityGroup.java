@@ -5,29 +5,30 @@ import org.jetbrains.annotations.NotNull;
 import su.nightexpress.excellentcrates.util.pos.WorldPos;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 public class FakeEntityGroup {
 
     private final WorldPos         blockPos;
-    private final List<FakeEntity> entities;
+    private volatile List<FakeEntity> entities;
     private final Set<UUID>        humanViewers;
 
-    private boolean disabled;
+    private final AtomicInteger hiddenBy = new AtomicInteger();
 
     public FakeEntityGroup(@NotNull WorldPos blockPos) {
         this.blockPos = blockPos;
-        this.entities = new ArrayList<>();
-        this.humanViewers = new HashSet<>();
-        this.disabled = false;
+        this.entities = List.of();
+        this.humanViewers = ConcurrentHashMap.newKeySet();
     }
 
     public void addViewer(@NotNull Player player) {
         this.humanViewers.add(player.getUniqueId());
     }
 
-    public void removeViewer(@NotNull Player player) {
-        this.humanViewers.remove(player.getUniqueId());
+    public boolean removeViewer(@NotNull Player player) {
+        return this.humanViewers.remove(player.getUniqueId());
     }
 
     public boolean isViewer(@NotNull Player player) {
@@ -38,8 +39,8 @@ public class FakeEntityGroup {
         this.humanViewers.clear();
     }
 
-    public void addEntity(@NotNull FakeEntity entity) {
-        this.entities.add(entity);
+    public void setEntities(@NotNull List<FakeEntity> entities) {
+        this.entities = List.copyOf(entities);
     }
 
     @NotNull
@@ -58,10 +59,14 @@ public class FakeEntityGroup {
     }
 
     public boolean isDisabled() {
-        return this.disabled;
+        return this.hiddenBy.get() > 0;
     }
 
-    public void setDisabled(boolean disabled) {
-        this.disabled = disabled;
+    public void hide() {
+        this.hiddenBy.incrementAndGet();
+    }
+
+    public void show() {
+        this.hiddenBy.updateAndGet(count -> Math.max(0, count - 1));
     }
 }

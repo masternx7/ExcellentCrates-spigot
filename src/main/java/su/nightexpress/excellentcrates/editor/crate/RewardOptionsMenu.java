@@ -27,7 +27,7 @@ import su.nightexpress.nightcore.locale.entry.IconLocale;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.click.ClickResult;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.Players;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 import su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers;
@@ -37,7 +37,7 @@ import java.util.stream.IntStream;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 
-public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implements LangContainer {
+public class RewardOptionsMenu extends LinkedCrateMenu<Reward> implements LangContainer {
 
     private static final IconLocale LOCALE_ITEMS = LangEntry.iconBuilder("Editor.Button.Reward.Items").name("Items to Give")
         .appendCurrent("Status", GENERIC_INSPECTION)
@@ -121,7 +121,7 @@ public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implemen
         this.plugin.injectLang(this);
 
         this.addItem(MenuItem.buildReturn(this, 49, (viewer, event) -> {
-            this.runNextTick(() -> plugin.getEditorManager().openRewardList(viewer.getPlayer(), this.getLink(viewer).getCrate()));
+            this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getEditorManager().openRewardList(viewer.getPlayer(), this.getLink(viewer).getCrate()));
         }));
 
         this.addItem(MenuItem.background(Material.GLASS_PANE, 19,20,21,22,23,24,25));
@@ -147,7 +147,7 @@ public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implemen
                     if (reward instanceof ItemReward itemReward) {
                         itemReward.setCustomPreview(!itemReward.isCustomPreview());
                         crate.markDirty();
-                        this.runNextTick(flush);
+                        this.plugin.nextTick(player, flush);
                     }
                     return;
                 }
@@ -159,7 +159,7 @@ public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implemen
                 if (!ItemHelper.isCustom(copy)) {
                     reward.setPreview(ItemHelper.vanilla(copy));
                     crate.markDirty();
-                    this.runNextTick(flush);
+                    this.plugin.nextTick(player, flush);
                 }
                 else {
                     this.dialogs.show(player, RewardDialogs.PREVIEW, new RewardPreviewDialog.Data(reward, copy), flush);
@@ -176,7 +176,7 @@ public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implemen
                     .replace(GENERIC_AMOUNT, () -> itemReward.hasContent() ? CoreLang.goodEntry(String.valueOf(itemReward.countItems())) : CoreLang.badEntry(Lang.INSPECTIONS_REWARD_NO_ITEMS.text()))
                 )
                 .toMenuItem().setSlots(10).setHandler((viewer1, event) -> {
-                    this.runNextTick(() -> plugin.getEditorManager().openRewardContent(viewer.getPlayer(), itemReward));
+                    this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getEditorManager().openRewardContent(viewer.getPlayer(), itemReward));
                 }).build()
             );
         }
@@ -220,7 +220,7 @@ public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implemen
             .toMenuItem().setSlots(13).setHandler((viewer1, event) -> {
                 reward.setBroadcast(!reward.isBroadcast());
                 crate.markDirty();
-                this.runNextTick(flush);
+                this.plugin.nextTick(player, flush);
             }).build()
         );
 
@@ -244,7 +244,7 @@ public class RewardOptionsMenu extends LinkedMenu<CratesPlugin, Reward> implemen
 
                 crate.removeReward(reward);
                 crate.markDirty();
-                this.runNextTick(() -> this.plugin.getEditorManager().openRewardList(player, crate));
+                this.plugin.nextTick(player, () -> this.plugin.getEditorManager().openRewardList(player, crate));
             }).build()
         );
     }

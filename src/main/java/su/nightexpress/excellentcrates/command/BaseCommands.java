@@ -2,6 +2,7 @@ package su.nightexpress.excellentcrates.command;
 
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import su.nightexpress.excellentcrates.CratesPlugin;
@@ -13,6 +14,7 @@ import su.nightexpress.excellentcrates.crate.impl.Crate;
 import su.nightexpress.excellentcrates.crate.impl.CrateSource;
 import su.nightexpress.excellentcrates.crate.impl.OpenOptions;
 import su.nightexpress.excellentcrates.key.CrateKey;
+import su.nightexpress.excellentcrates.user.CrateUser;
 import su.nightexpress.nightcore.commands.Arguments;
 import su.nightexpress.nightcore.commands.Commands;
 import su.nightexpress.nightcore.commands.builder.HubNodeBuilder;
@@ -23,10 +25,13 @@ import su.nightexpress.nightcore.core.config.CoreLang;
 import su.nightexpress.nightcore.util.Lists;
 import su.nightexpress.nightcore.util.NumberUtil;
 import su.nightexpress.nightcore.util.Players;
+import su.nightexpress.nightcore.util.placeholder.Replacer;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 public class BaseCommands {
 
@@ -170,6 +175,7 @@ public class BaseCommands {
     private List<String> getCoords(@NotNull CommandContext context, @NotNull Function<Location, Integer> function) {
         Player player = context.getPlayer();
         if (player == null) return Collections.emptyList();
+        if (CratesPlugin.isRegionThreaded() && !plugin.getTaskScheduler().isEntityThread(player)) return Collections.emptyList();
 
         Location location = player.getLocation();
         return Lists.newList(String.valueOf(function.apply(location)));
@@ -196,17 +202,21 @@ public class BaseCommands {
 
         Location location = new Location(world, x, y, z);
 
-        if (!plugin.getCrateManager().dropCrateItem(crate, location)) return false;
+        if (world == null) return false;
+        plugin.onRegionThread(location, () -> {
+            if (!plugin.getCrateManager().dropCrateItem(crate, location)) return;
 
-        Lang.COMMAND_DROP_DONE.message().send(context.getSender(), replacer -> replacer
-            .replace(crate.replacePlaceholders())
-            .replace(Placeholders.forLocation(location))
-        );
+            this.reply(context.getSender(), () -> Lang.COMMAND_DROP_DONE.message().send(context.getSender(), replacer -> replacer
+                .replace(crate.replacePlaceholders())
+                .replace(Placeholders.forLocation(location))
+            ));
+        });
         return true;
     }
 
     private boolean openEditor(@NotNull CommandContext context) {
-        plugin.getEditorManager().openEditor(context.getPlayerOrThrow());
+        Player player = context.getPlayerOrThrow();
+        plugin.onEntityThread(player, () -> plugin.getEditorManager().openEditor(player));
         return true;
     }
 
@@ -215,28 +225,31 @@ public class BaseCommands {
         Crate crate = arguments.get(CommandArguments.CRATE, Crate.class);
         int amount = arguments.getInt(CommandArguments.AMOUNT, 1);
 
-        plugin.getCrateManager().giveCrateItem(player, crate, amount);
+        plugin.onEntityThread(player, () -> {
+            plugin.getCrateManager().giveCrateItem(player, crate, amount);
 
-        if (!context.hasFlag(CommandFlags.SILENT)) {
-            Lang.COMMAND_GIVE_NOTIFY.message().send(player, replacer -> replacer
-                .replace(Placeholders.GENERIC_AMOUNT, amount)
-                .replace(crate.replacePlaceholders())
-            );
-        }
-        if (!context.hasFlag(CommandFlags.SILENT_FEEDBACK) && context.getSender() != player) {
-            Lang.COMMAND_GIVE_DONE.message().send(context.getSender(), replacer -> replacer
-                .replace(Placeholders.forPlayer(player))
-                .replace(Placeholders.GENERIC_AMOUNT, amount)
-                .replace(crate.replacePlaceholders())
-            );
-        }
+            if (!context.hasFlag(CommandFlags.SILENT)) {
+                Lang.COMMAND_GIVE_NOTIFY.message().send(player, replacer -> replacer
+                    .replace(Placeholders.GENERIC_AMOUNT, amount)
+                    .replace(crate.replacePlaceholders())
+                );
+            }
+            if (!context.hasFlag(CommandFlags.SILENT_FEEDBACK) && context.getSender() != player) {
+                UnaryOperator<String> playerPlaceholders = snapshotPlayerPlaceholders(player);
+                this.reply(context.getSender(), () -> Lang.COMMAND_GIVE_DONE.message().send(context.getSender(), replacer -> replacer
+                    .replace(playerPlaceholders)
+                    .replace(Placeholders.GENERIC_AMOUNT, amount)
+                    .replace(crate.replacePlaceholders())
+                ));
+            }
+        });
         return true;
     }
 
     private boolean openCrate(@NotNull CommandContext context, @NotNull ParsedArguments arguments) {
         Crate crate = arguments.get(CommandArguments.CRATE, Crate.class);
         Player player = context.getPlayerOrThrow();
-        plugin.getCrateManager().preOpenCrate(player, new CrateSource(crate));
+        plugin.onEntityThread(player, () -> plugin.getCrateManager().preOpenCrate(player, new CrateSource(crate)));
         return true;
     }
 
@@ -245,28 +258,31 @@ public class BaseCommands {
         Crate crate = arguments.get(CommandArguments.CRATE, Crate.class);
 
         if (!context.hasFlag(CommandFlags.SILENT)) {
-            Lang.COMMAND_OPEN_FOR_NOTIFY.message().send(context.getSender(), replacer -> replacer.replace(crate.replacePlaceholders()));
+            this.reply(context.getSender(), () -> Lang.COMMAND_OPEN_FOR_NOTIFY.message().send(context.getSender(), replacer -> replacer.replace(crate.replacePlaceholders())));
         }
-        if (context.getSender() != player) {
-            Lang.COMMAND_OPEN_FOR_DONE.message().send(context.getSender(), replacer -> replacer
-                .replace(Placeholders.forPlayer(player))
-                .replace(crate.replacePlaceholders())
-            );
-        }
+        plugin.onEntityThread(player, () -> {
+            if (context.getSender() != player) {
+                UnaryOperator<String> playerPlaceholders = snapshotPlayerPlaceholders(player);
+                this.reply(context.getSender(), () -> Lang.COMMAND_OPEN_FOR_DONE.message().send(context.getSender(), replacer -> replacer
+                    .replace(playerPlaceholders)
+                    .replace(crate.replacePlaceholders())
+                ));
+            }
 
-        boolean force = context.hasFlag(CommandFlags.FORCE);
-        boolean mass = context.hasFlag(CommandFlags.MASS);
-        CrateSource source = new CrateSource(crate);
+            boolean force = context.hasFlag(CommandFlags.FORCE);
+            boolean mass = context.hasFlag(CommandFlags.MASS);
+            CrateSource source = new CrateSource(crate);
 
-        Cost cost = force ? null : crate.getAnyCost(player).orElse(null);
-        OpenOptions options = force ? OpenOptions.ignoreRestrictions() : OpenOptions.empty();
+            Cost cost = force ? null : crate.getAnyCost(player).orElse(null);
+            OpenOptions options = force ? OpenOptions.ignoreRestrictions() : OpenOptions.empty();
 
-        if (mass) {
-            plugin.getCrateManager().multiOpenCrate(player, source, options, cost, cost == null ? 1 : cost.countMaxOpenings(player));
-        }
-        else {
-            plugin.getCrateManager().openCrate(player, source, options, cost);
-        }
+            if (mass) {
+                plugin.getCrateManager().multiOpenCrate(player, source, options, cost, cost == null ? 1 : cost.countMaxOpenings(player));
+            }
+            else {
+                plugin.getCrateManager().openCrate(player, source, options, cost);
+            }
+        });
         return true;
     }
 
@@ -278,21 +294,24 @@ public class BaseCommands {
             return false;
         }
 
-        plugin.getCrateManager().previewCrate(player, new CrateSource(crate));
+        plugin.onEntityThread(player, () -> {
+            plugin.getCrateManager().previewCrate(player, new CrateSource(crate));
 
-        if (context.getSender() != player) {
-            Lang.COMMAND_PREVIEW_DONE_OTHERS.message().send(context.getSender(), replacer -> replacer
-                .replace(Placeholders.forPlayer(player))
-                .replace(crate.replacePlaceholders())
-            );
-        }
+            if (context.getSender() != player) {
+                UnaryOperator<String> playerPlaceholders = snapshotPlayerPlaceholders(player);
+                this.reply(context.getSender(), () -> Lang.COMMAND_PREVIEW_DONE_OTHERS.message().send(context.getSender(), replacer -> replacer
+                    .replace(playerPlaceholders)
+                    .replace(crate.replacePlaceholders())
+                ));
+            }
+        });
         return true;
     }
 
     private boolean resetCrateCooldown(@NotNull CommandContext context, @NotNull ParsedArguments arguments) {
-        plugin.getUserManager().manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
+        this.manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
             if (user == null) {
-                context.errorBadPlayer();
+                this.reply(context.getSender(), context::errorBadPlayer);
                 return;
             }
 
@@ -300,10 +319,10 @@ public class BaseCommands {
             user.getCrateData(crate).resetCooldownAndStreak();
             plugin.getUserManager().save(user);
 
-            Lang.COMMAND_RESET_COOLDOWN_DONE.message().send(context.getSender(), replacer -> replacer
+            this.reply(context.getSender(), () -> Lang.COMMAND_RESET_COOLDOWN_DONE.message().send(context.getSender(), replacer -> replacer
                 .replace(Placeholders.PLAYER_NAME, user.getName())
                 .replace(crate.replacePlaceholders())
-            );
+            ));
         });
         return true;
     }
@@ -320,12 +339,15 @@ public class BaseCommands {
 
         Location location = new Location(world, x, y, z);
 
-        if (!plugin.getKeyManager().dropKeyItem(key, location)) return false;
+        if (world == null) return false;
+        plugin.onRegionThread(location, () -> {
+            if (!plugin.getKeyManager().dropKeyItem(key, location)) return;
 
-        Lang.COMMAND_DROP_KEY_DONE.message().send(context.getSender(), replacer -> replacer
-            .replace(key.replacePlaceholders())
-            .replace(Placeholders.forLocation(location))
-        );
+            this.reply(context.getSender(), () -> Lang.COMMAND_DROP_KEY_DONE.message().send(context.getSender(), replacer -> replacer
+                .replace(key.replacePlaceholders())
+                .replace(Placeholders.forLocation(location))
+            ));
+        });
         return true;
     }
 
@@ -338,34 +360,36 @@ public class BaseCommands {
         boolean silent = context.hasFlag(CommandFlags.SILENT);
 
         Players.getOnline().forEach(player -> {
-            if (!player.hasPermission(Perms.INCLUDE_KEY_GIVEALL)) return;
+            plugin.onEntityThread(player, () -> {
+                if (!player.hasPermission(Perms.INCLUDE_KEY_GIVEALL)) return;
 
-            plugin.getKeyManager().giveKey(player, key, amount);
+                plugin.getKeyManager().giveKey(player, key, amount);
 
-            if (!silent) {
-                Lang.COMMAND_KEY_GIVE_NOTIFY.message().send(player, replacer -> replacer
-                    .replace(Placeholders.GENERIC_AMOUNT, amount)
-                    .replace(key.replacePlaceholders())
-                );
-            }
+                if (!silent) {
+                    Lang.COMMAND_KEY_GIVE_NOTIFY.message().send(player, replacer -> replacer
+                        .replace(Placeholders.GENERIC_AMOUNT, amount)
+                        .replace(key.replacePlaceholders())
+                    );
+                }
+            });
         });
 
         if (!context.hasFlag(CommandFlags.SILENT_FEEDBACK)) {
-            Lang.COMMAND_KEY_GIVE_ALL_DONE.message().send(context.getSender(), replacer -> replacer
+            this.reply(context.getSender(), () -> Lang.COMMAND_KEY_GIVE_ALL_DONE.message().send(context.getSender(), replacer -> replacer
                 .replace(Placeholders.GENERIC_AMOUNT, amount)
-                .replace(key.replacePlaceholders()));
+                .replace(key.replacePlaceholders())));
         }
         return true;
     }
 
     private boolean inspectKeys(@NotNull CommandContext context, @NotNull ParsedArguments arguments) {
-        plugin.getUserManager().manageUser(arguments.getString(CommandArguments.PLAYER, context.getSender().getName()), user -> {
+        this.manageUser(arguments.getString(CommandArguments.PLAYER, context.getSender().getName()), user -> {
             if (user == null) {
-                context.errorBadPlayer();
+                this.reply(context.getSender(), context::errorBadPlayer);
                 return;
             }
 
-            Lang.COMMAND_KEY_INSPECT_LIST.message().send(context.getSender(), replacer -> replacer
+            this.reply(context.getSender(), () -> Lang.COMMAND_KEY_INSPECT_LIST.message().send(context.getSender(), replacer -> replacer
                 .replace(Placeholders.PLAYER_NAME, user.getName())
                 .replace(Placeholders.GENERIC_ENTRY, list -> {
                     plugin.getKeyManager().getKeys().forEach(key -> {
@@ -376,7 +400,7 @@ public class BaseCommands {
                         ));
                     });
                 })
-            );
+            ));
         });
         return true;
     }
@@ -387,9 +411,9 @@ public class BaseCommands {
         int amount = arguments.getInt(CommandArguments.AMOUNT, 1);
         if (amount <= 0) return false;
 
-        plugin.getUserManager().manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
+        this.manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
             if (user == null) {
-                context.errorBadPlayer();
+                this.reply(context.getSender(), context::errorBadPlayer);
                 return;
             }
 
@@ -405,10 +429,10 @@ public class BaseCommands {
             }
 
             if (!context.hasFlag(CommandFlags.SILENT_FEEDBACK)) {
-                Lang.COMMAND_KEY_GIVE_DONE.message().send(context.getSender(), replacer -> replacer
+                this.reply(context.getSender(), () -> Lang.COMMAND_KEY_GIVE_DONE.message().send(context.getSender(), replacer -> replacer
                     .replace(Placeholders.PLAYER_NAME, user.getName())
                     .replace(Placeholders.GENERIC_AMOUNT, amount)
-                    .replace(key.replacePlaceholders()));
+                    .replace(key.replacePlaceholders())));
             }
         });
         return true;
@@ -420,9 +444,9 @@ public class BaseCommands {
         int amount = arguments.getInt(CommandArguments.AMOUNT, 1);
         if (amount <= 0) return false;
 
-        plugin.getUserManager().manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
+        this.manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
             if (user == null) {
-                context.errorBadPlayer();
+                this.reply(context.getSender(), context::errorBadPlayer);
                 return;
             }
 
@@ -438,10 +462,10 @@ public class BaseCommands {
             }
 
             if (!context.hasFlag(CommandFlags.SILENT_FEEDBACK)) {
-                Lang.COMMAND_KEY_SET_DONE.message().send(context.getSender(), replacer -> replacer
+                this.reply(context.getSender(), () -> Lang.COMMAND_KEY_SET_DONE.message().send(context.getSender(), replacer -> replacer
                     .replace(Placeholders.PLAYER_NAME, user.getName())
                     .replace(Placeholders.GENERIC_AMOUNT, amount)
-                    .replace(key.replacePlaceholders()));
+                    .replace(key.replacePlaceholders())));
             }
         });
         return true;
@@ -453,9 +477,9 @@ public class BaseCommands {
         int amount = arguments.getInt(CommandArguments.AMOUNT, 1);
         if (amount <= 0) return false;
 
-        plugin.getUserManager().manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
+        this.manageUser(arguments.getString(CommandArguments.PLAYER), user -> {
             if (user == null) {
-                context.errorBadPlayer();
+                this.reply(context.getSender(), context::errorBadPlayer);
                 return;
             }
 
@@ -471,12 +495,37 @@ public class BaseCommands {
             }
 
             if (!context.hasFlag(CommandFlags.SILENT_FEEDBACK)) {
-                Lang.COMMAND_KEY_TAKE_DONE.message().send(context.getSender(), replacer -> replacer
+                this.reply(context.getSender(), () -> Lang.COMMAND_KEY_TAKE_DONE.message().send(context.getSender(), replacer -> replacer
                     .replace(Placeholders.PLAYER_NAME, user.getName())
                     .replace(Placeholders.GENERIC_AMOUNT, amount)
-                    .replace(key.replacePlaceholders()));
+                    .replace(key.replacePlaceholders())));
             }
         });
         return true;
     }
+
+    @NotNull
+    private static UnaryOperator<String> snapshotPlayerPlaceholders(@NotNull Player player) {
+        UnaryOperator<String> live = Placeholders.forPlayer(player);
+        Replacer snapshot = Replacer.create();
+        for (String placeholder : List.of(Placeholders.PLAYER_NAME, Placeholders.PLAYER_DISPLAY_NAME,
+            Placeholders.PLAYER_PREFIX, Placeholders.PLAYER_SUFFIX)) {
+            snapshot.replace(placeholder, live.apply(placeholder));
+        }
+        return snapshot::apply;
+    }
+
+    private void manageUser(@NotNull String name, @NotNull Consumer<CrateUser> action) {
+        plugin.getUserManager().manageUser(name, user -> {
+            Player player = user == null ? null : user.getPlayer();
+            if (player == null) action.accept(user);
+            else plugin.onEntityThread(player, () -> action.accept(user));
+        });
+    }
+
+    private void reply(@NotNull CommandSender sender, @NotNull Runnable action) {
+        if (sender instanceof Player player) plugin.onEntityThread(player, action);
+        else action.run();
+    }
+
 }

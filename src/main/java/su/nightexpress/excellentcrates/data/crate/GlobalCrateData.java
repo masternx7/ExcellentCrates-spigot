@@ -12,11 +12,11 @@ public class GlobalCrateData {
 
     private final String crateId;
 
-    private UUID latestOpenerId;
-    private String latestOpenerName;
-    private String latestRewardId;
+    private volatile UUID latestOpenerId;
+    private volatile String latestOpenerName;
+    private volatile String latestRewardId;
 
-    private boolean dirty;
+    private volatile boolean dirty;
 
     @NotNull
     public static GlobalCrateData create(@NotNull Crate crate) {
@@ -41,7 +41,7 @@ public class GlobalCrateData {
         this.dirty = dirty;
     }
 
-    public void setLatestOpener(@NotNull Player player) {
+    public synchronized void setLatestOpener(@NotNull Player player) {
         this.latestOpenerId = player.getUniqueId();
         this.latestOpenerName = player.getName();
     }

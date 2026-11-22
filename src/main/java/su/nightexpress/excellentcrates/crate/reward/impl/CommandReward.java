@@ -86,9 +86,7 @@ public class CommandReward extends AbstractReward {
     public void giveContent(@NotNull Player player) {
         Replacer replacer = this.createContentReplacer(player).replace(Placeholders.forPlayerWithPAPI(player));
 
-        this.getCommands().forEach(command -> {
-            Players.dispatchCommand(player, replacer.apply(command));
-        });
+        this.plugin.dispatchCrateCommands(player, replacer.apply(this.getCommands()));
     }
 
     @Override

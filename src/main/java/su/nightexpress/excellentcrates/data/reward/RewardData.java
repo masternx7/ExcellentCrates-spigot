@@ -14,10 +14,10 @@ public class RewardData {
     private final String rewardId;
     private final String holder;
 
-    private int  rolls;
-    private long cooldownUntil;
+    private volatile int  rolls;
+    private volatile long cooldownUntil;
 
-    private boolean saveRequired;
+    private volatile boolean saveRequired;
 
     @NotNull
     public static RewardData create(@NotNull Reward reward, @Nullable Player player) {
@@ -56,7 +56,7 @@ public class RewardData {
         return this.cooldownUntil > 0L && TimeUtil.isPassed(this.cooldownUntil);
     }
 
-    public void addRoll(int amount) {
+    public synchronized void addRoll(int amount) {
         this.rolls += amount;
     }
 

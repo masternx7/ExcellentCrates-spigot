@@ -8,4 +8,6 @@ softdepend:
   - PlaceholderAPI
   - ProtocolLib
   - packetevents
+  - CraftEngine
 api-version: 1.21
+folia-supported: true

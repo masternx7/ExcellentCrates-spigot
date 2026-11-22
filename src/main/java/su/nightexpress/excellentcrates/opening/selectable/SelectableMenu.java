@@ -13,14 +13,14 @@ import su.nightexpress.nightcore.bridge.wrap.NightSound;
 import su.nightexpress.nightcore.config.ConfigValue;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
-import su.nightexpress.nightcore.ui.menu.data.ConfigBased;
+import su.nightexpress.excellentcrates.menu.CrateMenuConfig;
 import su.nightexpress.nightcore.ui.menu.data.Filled;
 import su.nightexpress.nightcore.ui.menu.data.MenuFiller;
 import su.nightexpress.nightcore.ui.menu.data.MenuLoader;
 import su.nightexpress.nightcore.ui.menu.item.ItemHandler;
 import su.nightexpress.nightcore.ui.menu.item.ItemOptions;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.Lists;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 import su.nightexpress.nightcore.util.placeholder.Replacer;
@@ -34,7 +34,12 @@ import java.util.stream.IntStream;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 
-public class SelectableMenu extends LinkedMenu<CratesPlugin, SelectableOpening> implements ConfigBased, Filled<Reward> {
+public class SelectableMenu extends LinkedCrateMenu<SelectableOpening> implements CrateMenuConfig, Filled<Reward> {
+
+    @Override
+    protected boolean canOpenLink(@NotNull SelectableOpening opening) {
+        return opening.isRunning();
+    }
 
     private int[]        rewardSlots;
     private String       rewardName;
@@ -84,7 +89,7 @@ public class SelectableMenu extends LinkedMenu<CratesPlugin, SelectableOpening> 
                     opening.addSelectedReward(reward);
                     this.selectSound.play(player);
                 }
-                this.runNextTick(() -> this.flush(viewer));
+                this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
             })
             .build();
     }
@@ -133,11 +138,10 @@ public class SelectableMenu extends LinkedMenu<CratesPlugin, SelectableOpening> 
     @Override
     protected void onClose(@NotNull MenuViewer viewer) {
         SelectableOpening opening = this.getLink(viewer);
-        boolean hasAnchor = this.cache.hasAnchor(viewer.getPlayer());
 
         super.onClose(viewer);
 
-        if (!hasAnchor && !opening.isCompleted()) {
+        if (opening != null && !opening.isCompleted()) {
             opening.stop();
         }
     }

@@ -2,6 +2,7 @@ package su.nightexpress.excellentcrates.opening.world.impl;
 
 import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -20,6 +21,8 @@ import su.nightexpress.nightcore.util.EntityUtil;
 import su.nightexpress.nightcore.util.LocationUtil;
 import su.nightexpress.nightcore.util.sound.VanillaSound;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 public class SimpleRollOpening extends WorldOpening {
 
     private final int    spinsRequired;
@@ -29,7 +32,7 @@ public class SimpleRollOpening extends WorldOpening {
     private long spinCount;
     private long finishDelay;
 
-    private Item     rewardDisplay;
+    private final AtomicReference<Item> rewardDisplay = new AtomicReference<>();
     private Location displayLocation;
 
     public SimpleRollOpening(@NotNull CratesPlugin plugin,
@@ -48,30 +51,21 @@ public class SimpleRollOpening extends WorldOpening {
     }
 
     private void onFirstTick() {
-        Block block = this.source.getBlock();
-
-        Location center;
-        if (block == null) {
-            Location playerLoc = this.player.getEyeLocation().clone();
-            Vector direction = playerLoc.getDirection();
-
-            for (int i = 0; i < 3; i++) {
-                playerLoc.add(direction);
-            }
-
-            center = LocationUtil.setCenter3D(playerLoc);
-        }
-        else {
-            double offset = Math.max(0, this.crate.getHologramYOffset());
-            double height = block.getBoundingBox().getHeight() + offset;
-
-            center = LocationUtil.setCenter2D(block.getLocation()).add(0, height, 0);
-
-            WorldPos blockPos = WorldPos.from(block);
-            this.hideHologram(blockPos);
+        WorldPos blockPos = this.source.getBlockPos();
+        if (blockPos != null) {
+            this.displayLocation = blockPos.toLocation();
+            if (this.displayLocation != null) this.hideHologram(blockPos);
+            return;
         }
 
-        this.displayLocation = center;
+        Location hitbox = this.source.getHitboxLocation();
+        if (hitbox != null) {
+            this.displayLocation = hitbox.add(0, Math.max(0, this.crate.getHologramYOffset()), 0);
+            return;
+        }
+
+        Location eye = this.player.getEyeLocation();
+        this.displayLocation = LocationUtil.setCenter3D(eye.add(eye.getDirection().multiply(3)));
     }
 
     @Override
@@ -129,16 +123,11 @@ public class SimpleRollOpening extends WorldOpening {
     protected void onStop() {
         this.addReward(this.reward);
 
-        if (this.rewardDisplay != null) {
-            this.rewardDisplay.remove();
-            this.rewardDisplay = null;
-        }
+        Location location = this.displayLocation;
+        this.removeDisplay();
 
-        Block block = this.source.getBlock();
-        if (block != null) {
-            WorldPos blockPos = WorldPos.from(block);
-            this.showHologram(blockPos);
-        }
+        WorldPos blockPos = this.source.getBlockPos();
+        if (blockPos != null && location != null) this.showHologram(blockPos);
 
         super.onStop();
     }
@@ -157,31 +146,68 @@ public class SimpleRollOpening extends WorldOpening {
     }
 
     private void displayReward() {
-        Reward reward = this.isSpinsCompleted() ? this.reward : this.crate.rollReward(this.player);
+        Location anchor = this.displayLocation;
+        if (anchor == null) return;
 
-        if (this.rewardDisplay == null) {
-            this.rewardDisplay = player.getWorld().spawn(this.displayLocation, Item.class, item -> item.setVelocity(new Vector()));
-            this.rewardDisplay.setPersistent(false);
-            this.rewardDisplay.setCustomNameVisible(true);
-            this.rewardDisplay.setGravity(false);
-            this.rewardDisplay.setPickupDelay(Integer.MAX_VALUE);
-            this.rewardDisplay.setUnlimitedLifetime(true);
-            this.rewardDisplay.setInvulnerable(true);
-            //this.rewardDisplay.setBillboard(Display.Billboard.CENTER);
-            //this.rewardDisplay.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(0.35f, 0.35f, 0.35f), new AxisAngle4f()));
-        }
-        if (this.rewardDisplay != null) {
-            ItemStack itemStack = reward.getPreviewItem();
-            this.rewardDisplay.setItemStack(itemStack);
-            EntityUtil.setCustomName(this.rewardDisplay, reward.getName());
-        }
+        boolean lastSpin = this.isSpinsCompleted();
+        Reward reward = lastSpin ? this.reward : this.crate.rollReward(this.player);
+        ItemStack preview = reward.getPreviewItem();
+        String name = reward.getName();
+        this.plugin.onRegionThread(anchor, () -> {
+            if (!this.isRunning()) return;
+            World world = anchor.getWorld();
+            if (world == null || !world.isChunkLoaded(anchor.getBlockX() >> 4, anchor.getBlockZ() >> 4)) return;
 
-        VanillaSound.of(Sound.UI_BUTTON_CLICK, 0.5f).play(this.displayLocation);
-        VanillaSound.of(Sound.BLOCK_NOTE_BLOCK_BELL, 0.5f).play(this.displayLocation);
+            Location location = anchor.clone();
+            if (this.source.hasBlock()) {
+                Block block = location.getBlock();
+                double offset = Math.max(0, this.crate.getHologramYOffset());
+                double height = block.getBoundingBox().getHeight() + offset;
+                LocationUtil.setCenter2D(location);
+                location.add(0, height, 0);
+            }
 
-        if (this.isSpinsCompleted()) {
-            VanillaSound.of(Sound.ENTITY_GENERIC_EXPLODE, 0.7f).play(this.displayLocation);
-            OpeningUtils.createFirework(this.displayLocation);
-        }
+            Item display = this.rewardDisplay.get();
+            if (display == null) {
+                display = world.spawn(location, Item.class, item -> {
+                    item.setVelocity(new Vector());
+                    item.setPersistent(false);
+                    item.setCustomNameVisible(true);
+                    item.setGravity(false);
+                    item.setPickupDelay(Integer.MAX_VALUE);
+                    item.setUnlimitedLifetime(true);
+                    item.setInvulnerable(true);
+                });
+                this.rewardDisplay.set(display);
+            }
+            if (!this.isRunning()) {
+                this.removeDisplay();
+                return;
+            }
+
+            Item activeDisplay = display;
+            this.plugin.onEntityThread(activeDisplay, () -> {
+                if (!this.isRunning() || this.rewardDisplay.get() != activeDisplay) return;
+                activeDisplay.setItemStack(preview);
+                EntityUtil.setCustomName(activeDisplay, name);
+            });
+
+            VanillaSound.of(Sound.UI_BUTTON_CLICK, 0.5f).play(location);
+            VanillaSound.of(Sound.BLOCK_NOTE_BLOCK_BELL, 0.5f).play(location);
+
+            if (lastSpin) {
+                VanillaSound.of(Sound.ENTITY_GENERIC_EXPLODE, 0.7f).play(location);
+                OpeningUtils.createFirework(location);
+            }
+        });
+    }
+
+    private void removeDisplay() {
+        Item display = this.rewardDisplay.getAndSet(null);
+        if (display == null) return;
+
+        var scheduler = this.plugin.getTaskScheduler();
+        if (scheduler.isEntityThread(display)) display.remove();
+        else if (this.plugin.isEnabled()) scheduler.runTask(display, display::remove);
     }
 }

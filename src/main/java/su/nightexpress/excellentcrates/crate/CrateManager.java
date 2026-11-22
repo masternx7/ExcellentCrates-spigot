@@ -1,12 +1,18 @@
 package su.nightexpress.excellentcrates.crate;
 
+import com.github.Anon8281.universalScheduler.UniversalScheduler;
+import com.github.Anon8281.universalScheduler.scheduling.tasks.MyScheduledTask;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -19,6 +25,7 @@ import su.nightexpress.excellentcrates.api.opening.Opening;
 import su.nightexpress.excellentcrates.config.Config;
 import su.nightexpress.excellentcrates.config.Keys;
 import su.nightexpress.excellentcrates.config.Lang;
+import su.nightexpress.excellentcrates.config.Perms;
 import su.nightexpress.excellentcrates.crate.cost.Cost;
 import su.nightexpress.excellentcrates.crate.cost.CostDialogs;
 import su.nightexpress.excellentcrates.crate.effect.CrateEffect;
@@ -26,6 +33,7 @@ import su.nightexpress.excellentcrates.crate.effect.EffectId;
 import su.nightexpress.excellentcrates.crate.impl.*;
 import su.nightexpress.excellentcrates.crate.limit.LimitValues;
 import su.nightexpress.excellentcrates.crate.listener.CrateListener;
+import su.nightexpress.excellentcrates.crate.listener.EntityAttackListener;
 import su.nightexpress.excellentcrates.crate.menu.MilestonesMenu;
 import su.nightexpress.excellentcrates.crate.menu.OpeningAmountMenu;
 import su.nightexpress.excellentcrates.crate.menu.OpeningCostMenu;
@@ -41,6 +49,7 @@ import su.nightexpress.excellentcrates.dialog.cost.CostNameDialog;
 import su.nightexpress.excellentcrates.dialog.crate.*;
 import su.nightexpress.excellentcrates.dialog.reward.*;
 import su.nightexpress.excellentcrates.hologram.HologramTemplate;
+import su.nightexpress.excellentcrates.hooks.impl.CraftEngineHook;
 import su.nightexpress.excellentcrates.registry.CratesRegistries;
 import su.nightexpress.excellentcrates.user.CrateUser;
 import su.nightexpress.excellentcrates.util.CrateUtils;
@@ -50,28 +59,36 @@ import su.nightexpress.excellentcrates.util.pos.WorldPos;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.core.config.CoreLang;
 import su.nightexpress.nightcore.manager.AbstractManager;
+import su.nightexpress.nightcore.ui.menu.Menu;
 import su.nightexpress.nightcore.util.*;
 import su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers;
 import su.nightexpress.nightcore.util.time.TimeFormatType;
 import su.nightexpress.nightcore.util.time.TimeFormats;
 import su.nightexpress.nightcore.util.wrapper.UniParticle;
+import su.nightexpress.nightcore.util.placeholder.Replacer;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CrateManager extends AbstractManager<CratesPlugin> {
+
+    private MyScheduledTask saveTask;
+    private MyScheduledTask effectTask;
 
     private final DialogRegistry dialogs;
 
     private final Map<String, Rarity>      rarityByIdMap;
     private final Map<String, Crate>       crateByIdMap;
     private final Map<WorldPos, Crate>     crateByPosMap;
+    private final Map<UUID, Crate>         crateByEntity;
     private final Map<String, PreviewMenu> previewByIdMap;
     private final Map<UUID, Long>          previewCooldown;
 
+    private CraftEngineHook craftEngineHook;
     private OpeningCostMenu   costMenu;
     private OpeningAmountMenu amountMenu;
     private MilestonesMenu    milestonesMenu;
@@ -81,10 +98,11 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         this.dialogs = dialogs;
 
         this.rarityByIdMap = new HashMap<>();
-        this.crateByIdMap = new HashMap<>();
-        this.crateByPosMap = new HashMap<>();
+        this.crateByIdMap = new ConcurrentHashMap<>();
+        this.crateByPosMap = new ConcurrentHashMap<>();
+        this.crateByEntity = new ConcurrentHashMap<>();
         this.previewByIdMap = new HashMap<>();
-        this.previewCooldown = new HashMap<>();
+        this.previewCooldown = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -96,24 +114,37 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         this.loadCrates();
         this.loadUI();
         this.loadDialogs();
-        this.plugin.runTask(task -> this.reportProblems()); // After everything is loaded.
+        this.plugin.getTaskScheduler().runTask(this::reportProblems); // After everything is loaded.
 
-        this.addListener(new CrateListener(this.plugin, this));
+        boolean hasPreAttackEvent = UniversalScheduler.isExpandedSchedulingAvailable;
+        CrateListener listener = new CrateListener(this.plugin, this, hasPreAttackEvent);
+        this.addListener(listener);
+        if (hasPreAttackEvent) this.addListener(new EntityAttackListener(this.plugin, listener));
+        this.craftEngineHook = CraftEngineHook.setup(this.plugin, this);
 
-        this.addAsyncTask(this::playCrateEffects, 1L);
-        this.addAsyncTask(this::saveCrates, Config.CRATE_SAVE_INTERVAL.get());
+        this.effectTask = this.plugin.getTaskScheduler().runTaskTimer(this::playCrateEffects, 1L, 1L);
+        this.saveTask = this.plugin.repeatAsync(this::saveCrates, Config.CRATE_SAVE_INTERVAL.get());
     }
 
     @Override
     protected void onShutdown() {
+        if (this.effectTask != null) this.effectTask.cancel();
+        if (this.saveTask != null) this.saveTask.cancel();
+        if (this.craftEngineHook != null) {
+            this.craftEngineHook.close();
+            this.craftEngineHook = null;
+        }
         this.saveCrates();
 
-        if (this.milestonesMenu != null) this.milestonesMenu.clear();
-
-        this.previewByIdMap.values().forEach(PreviewMenu::clear);
+        List<Menu> menus = new ArrayList<>(this.previewByIdMap.values());
+        if (this.milestonesMenu != null) menus.add(this.milestonesMenu);
+        if (this.costMenu != null) menus.add(this.costMenu);
+        if (this.amountMenu != null) menus.add(this.amountMenu);
+        menus.forEach(Menu::clear);
         this.previewByIdMap.clear();
         this.crateByIdMap.clear();
         this.crateByPosMap.clear();
+        this.crateByEntity.clear();
         this.rarityByIdMap.clear();
     }
 
@@ -202,6 +233,13 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
             crate.load();
             this.crateByIdMap.put(crate.getId(), crate);
             this.addCratePositions(crate);
+            crate.getEntityIds().forEach(id -> this.crateByEntity.putIfAbsent(id, crate));
+            if (CratesPlugin.isRegionThreaded() && !Config.isCrateInAirBlocksAllowed()) {
+                crate.getBlockPositions().forEach(pos -> {
+                    Location location = pos.toLocation();
+                    if (location != null) this.plugin.onRegionThread(location, () -> this.validateCrateBlock(pos, crate));
+                });
+            }
         }
         catch (IllegalStateException exception) {
             this.plugin.error("Crate '" + crate.getPath() + "' can not be loaded.");
@@ -349,11 +387,44 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     }
 
     public void removeCratePositions(@NotNull Crate crate) {
-        crate.getBlockPositions().forEach(this.crateByPosMap::remove);
+        crate.getBlockPositions().forEach(pos -> this.crateByPosMap.remove(pos, crate));
     }
 
     public void addCratePositions(@NotNull Crate crate) {
         crate.getBlockPositions().forEach(pos -> this.crateByPosMap.put(pos, crate));
+    }
+
+    public boolean claimCratePosition(@NotNull WorldPos pos, @NotNull Crate crate) {
+        if (this.crateByIdMap.get(crate.getId()) != crate) return false;
+        Crate previous = this.crateByPosMap.putIfAbsent(pos, crate);
+        return previous == null || previous == crate;
+    }
+
+    @Nullable
+    public Crate getCrateByEntity(@NotNull UUID entityId) {
+        return this.crateByEntity.get(entityId);
+    }
+
+    public boolean claimEntity(@NotNull UUID entityId, @NotNull Crate crate) {
+        if (this.crateByIdMap.get(crate.getId()) != crate) return false;
+        Crate previous = this.crateByEntity.putIfAbsent(entityId, crate);
+        return previous == null || previous == crate;
+    }
+
+    public void removeEntityLinks(@NotNull Crate crate) {
+        crate.getEntityIds().forEach(id -> this.crateByEntity.remove(id, crate));
+    }
+
+    private void validateCrateBlock(@NotNull WorldPos pos, @NotNull Crate crate) {
+        if (this.crateByPosMap.get(pos) != crate || !pos.isChunkLoaded()) return;
+        Block block = pos.toBlock();
+        if (block == null || !block.isEmpty()) return;
+
+        synchronized (crate) {
+            if (this.crateByPosMap.remove(pos, crate) && crate.removeBlockPosition(pos)) {
+                crate.markDirty();
+            }
+        }
     }
 
     public void createCrate(@NotNull String id) {
@@ -379,19 +450,22 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     }
 
     public boolean delete(@NotNull Crate crate) {
-        try {
-            if (!Files.deleteIfExists(crate.getPath())) return false;
-        }
-        catch (IOException exception) {
-            exception.printStackTrace();
-            return false;
+        synchronized (crate) {
+            try {
+                if (!Files.deleteIfExists(crate.getPath())) return false;
+            }
+            catch (IOException exception) {
+                exception.printStackTrace();
+                return false;
+            }
+            this.crateByIdMap.remove(crate.getId(), crate);
+            this.crateByPosMap.values().removeIf(stored -> stored == crate);
+            this.removeEntityLinks(crate);
         }
 
         crate.removeHologram();
 
         this.plugin.getDataManager().handleCrateRemoval(crate);
-        this.crateByIdMap.remove(crate.getId());
-        this.crateByPosMap.values().removeIf(stored -> stored == crate);
         return true;
     }
 
@@ -401,33 +475,59 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         Players.addItem(player, itemStack);
     }
 
-    /*public boolean isLinkTool(@NotNull ItemStack itemStack) {
-        return PDCUtil.getString(itemStack, Keys.linkToolCrateId).isPresent();
+    @Nullable
+    public String getLinkToolCrateId(@NotNull ItemStack itemStack) {
+        if (itemStack.getType().isAir()) return null;
+        return PDCUtil.getString(itemStack, Keys.linkToolCrateId).orElse(null);
     }
 
-    @Nullable
-    public Crate getLinkToolCrate(@NotNull Player player, @NotNull ItemStack itemStack) {
-        return PDCUtil.getString(itemStack, Keys.linkToolCrateId).map(this::getCrateById).orElse(null);
-    }*/
-
     public boolean handleLinkToolInteraction(@NotNull Player player, @NotNull Block block, @NotNull ItemStack itemStack, @NotNull PlayerInteractEvent event) {
-        String crateId = PDCUtil.getString(itemStack, Keys.linkToolCrateId).orElse(null);
+        String crateId = this.getLinkToolCrateId(itemStack);
         if (crateId == null) return false;
 
-        itemStack.setAmount(0);
         event.setUseItemInHand(Event.Result.DENY);
         event.setUseInteractedBlock(Event.Result.DENY);
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return true;
+        if (!player.hasPermission(Perms.COMMAND_EDITOR)) return true;
 
         Crate crate = this.getCrateById(crateId);
         if (crate != null) {
-            crate.clearBlockPositions();
-            crate.addBlockPosition(block.getLocation());
-            crate.recreateHologram();
-            crate.markDirty();
-            this.plugin.getEditorManager().openOptionsMenu(player, crate);
+            Location location = block.getLocation();
+            if (!crate.linkBlockPosition(location)) {
+                Lang.CRATE_LINK_OCCUPIED.message().send(player);
+                return true;
+            }
+
+            this.plugin.getHologramManager().ifPresent(manager -> manager.render(crate));
+            this.sendLinkConfirmation(player, crate, location);
         }
 
         return true;
+    }
+
+    public void linkEntity(@NotNull Player player, @NotNull String crateId, @NotNull UUID entityId, @NotNull Location location) {
+        if (!player.hasPermission(Perms.COMMAND_EDITOR)) return;
+        Crate crate = this.getCrateById(crateId);
+        if (crate == null) return;
+        if (!crate.linkEntity(entityId)) {
+            Lang.CRATE_LINK_OCCUPIED.message().send(player);
+            return;
+        }
+        this.plugin.getHologramManager().ifPresent(manager -> manager.render(crate));
+        this.sendLinkConfirmation(player, crate, location);
+    }
+
+    @Nullable
+    public Entity resolveLinkedEntity(@NotNull Entity entity) {
+        return this.craftEngineHook == null ? null : this.craftEngineHook.resolveFurniture(entity);
+    }
+
+    private void sendLinkConfirmation(@NotNull Player player, @NotNull Crate crate, @NotNull Location location) {
+        Lang.CRATE_LINK_DONE.message().send(player, replacer -> replacer
+            .replace(crate.replacePlaceholders())
+            .replace(Placeholders.forLocation(location))
+            .replace(Placeholders.GENERIC_AMOUNT, crate.countLinks())
+        );
     }
 
     public boolean dropCrateItem(@NotNull Crate crate, @NotNull Location location) {
@@ -464,8 +564,10 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     }
 
     public void interactCrate(@NotNull Player player, @NotNull Crate crate, @NotNull InteractType action, @Nullable ItemStack item, @Nullable Block block) {
-        CrateSource source = new CrateSource(crate, item, block);
+        this.interactCrate(player, new CrateSource(crate, item, block), action);
+    }
 
+    public void interactCrate(@NotNull Player player, @NotNull CrateSource source, @NotNull InteractType action) {
         if (action == InteractType.CRATE_PREVIEW) {
             this.previewCrate(player, source);
             return;
@@ -611,7 +713,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
 
         Opening opening = this.plugin.getOpeningManager().createOpening(player, source, realCost);
 
-        this.plugin.getOpeningManager().startOpening(player, opening, options.has(OpenOptions.Option.IGNORE_ANIMATION));
+        if (!this.plugin.getOpeningManager().tryStartOpening(player, opening, options.has(OpenOptions.Option.IGNORE_ANIMATION))) return false;
 
         if (realCost != null) {
             realCost.takeAll(player);
@@ -626,7 +728,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     }
 
     private void pushback(@NotNull Player player, @NotNull CrateSource source) {
-        if (source.hasBlock() && source.getCrate().isPushbackEnabled()) {
+        if (source.hasWorldSource() && source.getCrate().isPushbackEnabled()) {
             player.setVelocity(player.getEyeLocation().getDirection().setY(Config.CRATE_PUSHBACK_Y.get()).multiply(Config.CRATE_PUSHBACK_MULTIPLY.get()));
         }
     }
@@ -664,11 +766,17 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         globalData.setDirty(true);
 
         if (reward.isBroadcast()) {
-            Lang.CRATE_OPEN_REWARD_BROADCAST.message().broadcast(replacer -> replacer
-                .replace(Placeholders.forPlayerWithPAPI(player))
-                .replace(crate.replacePlaceholders())
-                .replace(reward.replacePlaceholders())
-            );
+            var message = Lang.CRATE_OPEN_REWARD_BROADCAST.message();
+            if (!message.isSilent()) {
+                String announcement = Replacer.create()
+                    .replace(Placeholders.forPlayerWithPAPI(player))
+                    .replace(crate.replacePlaceholders())
+                    .replace(reward.replacePlaceholders())
+                    .apply(message.getText());
+                Bukkit.getOnlinePlayers().forEach(viewer ->
+                    this.plugin.onEntityThread(viewer, () -> message.send(viewer, replacer -> replacer.replace(text -> announcement))));
+                message.send(Bukkit.getConsoleSender(), replacer -> replacer.replace(text -> announcement));
+            }
         }
 
         this.addRollCount(player, reward);
@@ -729,26 +837,39 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     }
 
     public void playCrateEffects() {
-        this.getCrates().forEach(crate -> {
+        List<? extends Player> players = List.copyOf(Bukkit.getOnlinePlayers());
+        Map<CrateEffect, Integer> steps = new IdentityHashMap<>();
+
+        if (!players.isEmpty()) this.getCrates().forEach(crate -> {
             if (!crate.isEffectEnabled()) return;
 
             CrateEffect effect = crate.getEffect();
             if (effect.isDummy()) return;
 
+            int step = steps.computeIfAbsent(effect, CrateEffect::getCurrentStep);
+            if (step < 0) return;
+
             UniParticle particle = crate.getEffectParticle();
-
             crate.getBlockPositions().forEach(worldPos -> {
-                if (!worldPos.isChunkLoaded()) return;
-
                 Location location = worldPos.toLocation();
                 if (location == null) return;
 
-                CrateUtils.getPlayersForEffects(location).forEach(player -> {
-                    effect.playStep(location, particle, player);
+                this.plugin.onRegionThread(location, () -> {
+                    if (!worldPos.isChunkLoaded()) return;
+                    for (Player player : players) {
+                        this.plugin.onEntityThread(player, () -> {
+                            if (CrateUtils.isInEffectRange(player, location)) {
+                                effect.playStep(location, particle, player, step);
+                            }
+                        });
+                    }
                 });
             });
         });
 
+        steps.forEach((effect, step) -> {
+            if (step >= effect.getMaxSteps()) effect.complete();
+        });
         CratesRegistries.getEffects().forEach(CrateEffect::addTickCount);
     }
 }

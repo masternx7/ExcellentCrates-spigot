@@ -1,6 +1,7 @@
 package su.nightexpress.excellentcrates.editor.crate;
 
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.MenuType;
@@ -15,21 +16,25 @@ import su.nightexpress.nightcore.core.config.CoreLang;
 import su.nightexpress.nightcore.locale.LangContainer;
 import su.nightexpress.nightcore.locale.LangEntry;
 import su.nightexpress.nightcore.locale.entry.IconLocale;
-import su.nightexpress.nightcore.ui.dialog.Dialog;
+import su.nightexpress.nightcore.bridge.dialog.wrap.input.WrappedDialogInput;
+import su.nightexpress.nightcore.bridge.dialog.wrap.input.single.WrappedSingleOptionEntry;
+import su.nightexpress.nightcore.ui.dialog.Dialogs;
+import su.nightexpress.nightcore.ui.dialog.build.*;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.data.Filled;
 import su.nightexpress.nightcore.ui.menu.data.MenuFiller;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 
 import java.util.Comparator;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.SOFT_RED;
 
-public class CrateMilestonesMenu extends LinkedMenu<CratesPlugin, Crate> implements Filled<Milestone>, LangContainer {
+public class CrateMilestonesMenu extends LinkedCrateMenu<Crate> implements Filled<Milestone>, LangContainer {
 
     private static final IconLocale MILESTONE_CREATE = LangEntry.iconBuilder("Editor.Button.Milestone.Create")
         .name("New Milestone")
@@ -51,7 +56,7 @@ public class CrateMilestonesMenu extends LinkedMenu<CratesPlugin, Crate> impleme
         this.plugin.injectLang(this);
 
         this.addItem(MenuItem.buildReturn(this, 39, (viewer, event) -> {
-            this.runNextTick(() -> this.plugin.getEditorManager().openOptionsMenu(viewer.getPlayer(), this.getLink(viewer)));
+            this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openOptionsMenu(viewer.getPlayer(), this.getLink(viewer)));
         }));
 
         this.addItem(MenuItem.buildNextPage(this, 44));
@@ -61,7 +66,7 @@ public class CrateMilestonesMenu extends LinkedMenu<CratesPlugin, Crate> impleme
             Milestone milestone = new Milestone(crate, "null", 0);
             crate.getMilestones().add(milestone);
             crate.markDirty();
-            this.runNextTick(() -> this.flush(viewer));
+            this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
         });
     }
 
@@ -89,28 +94,52 @@ public class CrateMilestonesMenu extends LinkedMenu<CratesPlugin, Crate> impleme
                 if (event.isRightClick()) {
                     crate.getMilestones().remove(milestone);
                     crate.markDirty();
-                    this.runNextTick(() -> this.flush(viewer));
+                    this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
                     return;
                 }
             }
 
             if (event.isLeftClick()) {
-                this.handleInput(Dialog.builder(viewer1, Lang.EDITOR_ENTER_AMOUNT.text(), input -> {
-                    milestone.setOpenings(input.asInt(0));
+                this.editMilestone(viewer1.getPlayer(), crate, Lang.EDITOR_ENTER_AMOUNT.text(),
+                    DialogInputs.text("value", Lang.EDITOR_ENTER_AMOUNT.text()).initial(String.valueOf(milestone.getOpenings())).build(), value -> {
+                    try {
+                        milestone.setOpenings(Integer.parseInt(value));
+                    }
+                    catch (NumberFormatException exception) {
+                        return;
+                    }
                     crate.markDirty();
-                    return true;
-                }));
+                });
             }
             else if (event.isRightClick()) {
-                this.handleInput(Dialog.builder(viewer1, Lang.EDITOR_ENTER_REWARD_ID.text(), input -> {
-                    milestone.setRewardId(input.getTextRaw());
+                String label = Lang.EDITOR_ENTER_REWARD_ID.text();
+                var choices = crate.getRewardIds().stream()
+                    .map(id -> new WrappedSingleOptionEntry(id, id, id.equals(milestone.getRewardId())))
+                    .toList();
+                WrappedDialogInput input = choices.isEmpty()
+                    ? DialogInputs.text("value", label).initial(milestone.getRewardId()).build()
+                    : DialogInputs.singleOption("value", label, choices).build();
+                this.editMilestone(viewer1.getPlayer(), crate, label, input, value -> {
+                    milestone.setRewardId(value);
                     crate.markDirty();
-                    return true;
-                }).setSuggestions(crate.getRewardIds(), true));
+                });
             }
         });
 
         return autoFill.build();
+    }
+
+    private void editMilestone(@NotNull Player player, @NotNull Crate crate, @NotNull String title,
+                               @NotNull WrappedDialogInput input, @NotNull Consumer<String> save) {
+        this.plugin.getCrateDialogs().show(player, Dialogs.create(builder -> {
+            builder.base(DialogBases.builder(title).inputs(input).build());
+            builder.type(DialogTypes.multiAction(DialogButtons.ok()).exitAction(DialogButtons.back()).build());
+            builder.handleResponse(DialogActions.OK, (viewer, identifier, payload) -> {
+                if (payload != null) payload.getText("value").ifPresent(save);
+                viewer.callback();
+            });
+            builder.handleResponse(DialogActions.BACK, (viewer, identifier, payload) -> viewer.callback());
+        }), () -> this.open(player, crate));
     }
 
     @Override

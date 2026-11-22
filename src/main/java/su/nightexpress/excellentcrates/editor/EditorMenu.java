@@ -12,13 +12,13 @@ import su.nightexpress.nightcore.locale.LangEntry;
 import su.nightexpress.nightcore.locale.entry.IconLocale;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.NormalMenu;
+import su.nightexpress.excellentcrates.menu.CrateMenu;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 
-public class EditorMenu extends NormalMenu<CratesPlugin> implements LangContainer {
+public class EditorMenu extends CrateMenu implements LangContainer {
 
     private static final IconLocale CRATES_LOCALE = LangEntry.iconBuilder("Editor.Button.Main.Crates")
         .accentColor(GREEN)
@@ -49,7 +49,7 @@ public class EditorMenu extends NormalMenu<CratesPlugin> implements LangContaine
             .toMenuItem()
             .setSlots(11)
             .setHandler((viewer1, event) -> {
-                this.runNextTick(() -> plugin.getEditorManager().openCrateList(viewer.getPlayer()));
+                this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getEditorManager().openCrateList(viewer.getPlayer()));
             })
             .build()
         );
@@ -60,7 +60,7 @@ public class EditorMenu extends NormalMenu<CratesPlugin> implements LangContaine
             .toMenuItem()
             .setSlots(15)
             .setHandler((viewer1, event) -> {
-                this.runNextTick(() -> plugin.getEditorManager().openKeyList(viewer.getPlayer()));
+                this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getEditorManager().openKeyList(viewer.getPlayer()));
             })
             .build()
         );

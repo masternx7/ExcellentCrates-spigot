@@ -18,9 +18,9 @@ import su.nightexpress.excellentcrates.crate.impl.OpenOptions;
 import su.nightexpress.nightcore.config.ConfigValue;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
-import su.nightexpress.nightcore.ui.menu.data.ConfigBased;
+import su.nightexpress.excellentcrates.menu.CrateMenuConfig;
 import su.nightexpress.nightcore.ui.menu.data.MenuLoader;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 import su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers;
 
@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 
-public class OpeningCostMenu extends LinkedMenu<CratesPlugin, CrateSource> implements ConfigBased {
+public class OpeningCostMenu extends LinkedCrateMenu<CrateSource> implements CrateMenuConfig {
 
     private final CrateManager manager;
     private final Map<Integer, int[]> slotsByCostsAmount;
@@ -78,7 +78,7 @@ public class OpeningCostMenu extends LinkedMenu<CratesPlugin, CrateSource> imple
                 .setPriority(Integer.MAX_VALUE)
                 .setSlots(slot)
                 .setHandler((viewer1, event) -> {
-                    this.runNextTick(() -> {
+                    this.plugin.nextTick(player, () -> {
                         if (maxOpenings > 1 && Config.isMassOpenEnabled()) {
                             this.manager.openAmountMenu(player, source, cost);
                             return;

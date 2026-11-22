@@ -14,14 +14,14 @@ import su.nightexpress.excellentcrates.util.InteractType;
 import su.nightexpress.nightcore.config.ConfigValue;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
-import su.nightexpress.nightcore.ui.menu.data.ConfigBased;
+import su.nightexpress.excellentcrates.menu.CrateMenuConfig;
 import su.nightexpress.nightcore.ui.menu.data.Filled;
 import su.nightexpress.nightcore.ui.menu.data.MenuFiller;
 import su.nightexpress.nightcore.ui.menu.data.MenuLoader;
 import su.nightexpress.nightcore.ui.menu.item.ItemHandler;
 import su.nightexpress.nightcore.ui.menu.item.ItemOptions;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.Lists;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 import su.nightexpress.nightcore.util.placeholder.Replacer;
@@ -33,7 +33,7 @@ import java.util.List;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 
-public class PreviewMenu extends LinkedMenu<CratesPlugin, CrateSource> implements Filled<Reward>, ConfigBased {
+public class PreviewMenu extends LinkedCrateMenu<CrateSource> implements Filled<Reward>, CrateMenuConfig {
 
     private static final String NO_PERMISSION = "%no_permission%";
 
@@ -47,7 +47,7 @@ public class PreviewMenu extends LinkedMenu<CratesPlugin, CrateSource> implement
     public PreviewMenu(@NotNull CratesPlugin plugin, @NotNull FileConfig config) {
         super(plugin, MenuType.GENERIC_9X5, BLACK.wrap(CRATE_NAME));
         this.setApplyPlaceholderAPI(true);
-        this.load(config);
+        this.load(plugin, config);
     }
 
     @Override
@@ -152,17 +152,17 @@ public class PreviewMenu extends LinkedMenu<CratesPlugin, CrateSource> implement
 
         loader.addHandler(new ItemHandler("open", (viewer, event) -> {
             CrateSource source = this.getLink(viewer);
-            if (!source.hasItem() || !source.hasBlock()) return;
+            if (!source.hasItem() && !source.hasWorldSource()) return;
 
             Player player = viewer.getPlayer();
 
-            this.runNextTick(() -> {
+            this.plugin.nextTick(player, () -> {
                 player.closeInventory();
-                plugin.getCrateManager().interactCrate(player, source.getCrate(), InteractType.CRATE_OPEN, source.getItem(), source.getBlock());
+                plugin.getCrateManager().interactCrate(player, source, InteractType.CRATE_OPEN);
             });
         }, ItemOptions.builder().setVisibilityPolicy(viewer -> {
             CrateSource source = this.getLink(viewer);
-            return source.hasItem() || source.hasBlock();
+            return source.hasItem() || source.hasWorldSource();
         }).build()));
 
         loader.addDefaultItem(new NightItem(Material.BLACK_STAINED_GLASS_PANE).setHideTooltip(true).toMenuItem()
@@ -177,7 +177,8 @@ public class PreviewMenu extends LinkedMenu<CratesPlugin, CrateSource> implement
             .setPriority(10)
             .setSlots(4)
             .setHandler(new ItemHandler("milestones", (viewer, event) -> {
-                this.runNextTick(() -> plugin.getCrateManager().openMilestones(viewer.getPlayer(), this.getLink(viewer)));
+                CrateSource source = this.getLink(viewer);
+                this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getCrateManager().openMilestones(viewer.getPlayer(), source));
             }, ItemOptions.builder().setVisibilityPolicy(viewer -> this.getLink(viewer).getCrate().hasMilestones()).build()))
         );
 

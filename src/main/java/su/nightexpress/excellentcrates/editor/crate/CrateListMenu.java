@@ -19,7 +19,7 @@ import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.data.Filled;
 import su.nightexpress.nightcore.ui.menu.data.MenuFiller;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 
 import java.util.Comparator;
@@ -28,7 +28,7 @@ import java.util.stream.IntStream;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.GREEN;
 
-public class CrateListMenu extends LinkedMenu<CratesPlugin, CrateManager> implements Filled<Crate>, LangContainer {
+public class CrateListMenu extends LinkedCrateMenu<CrateManager> implements Filled<Crate>, LangContainer {
 
     private static final IconLocale LOCALE_CRATE = LangEntry.iconBuilder("Editor.Button.Crates.Crate")
         .rawName(CRATE_NAME)
@@ -52,7 +52,7 @@ public class CrateListMenu extends LinkedMenu<CratesPlugin, CrateManager> implem
         this.plugin.injectLang(this);
 
         this.addItem(MenuItem.buildReturn(this, 40, (viewer, event) -> {
-            this.runNextTick(() -> this.plugin.getEditorManager().openEditor(viewer.getPlayer()));
+            this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openEditor(viewer.getPlayer()));
         }));
 
         this.addItem(MenuItem.buildNextPage(this, 44));
@@ -82,7 +82,7 @@ public class CrateListMenu extends LinkedMenu<CratesPlugin, CrateManager> implem
                 );
         });
         autoFill.setItemClick(crate -> (viewer1, event) -> {
-            this.runNextTick(() -> this.plugin.getEditorManager().openOptionsMenu(viewer1.getPlayer(), crate));
+            this.plugin.nextTick(viewer1.getPlayer(), () -> this.plugin.getEditorManager().openOptionsMenu(viewer1.getPlayer(), crate));
         });
 
         return autoFill.build();

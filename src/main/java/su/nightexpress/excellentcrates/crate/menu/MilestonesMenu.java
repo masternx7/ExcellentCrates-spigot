@@ -16,12 +16,12 @@ import su.nightexpress.excellentcrates.user.CrateUser;
 import su.nightexpress.nightcore.config.ConfigValue;
 import su.nightexpress.nightcore.config.FileConfig;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
-import su.nightexpress.nightcore.ui.menu.data.ConfigBased;
+import su.nightexpress.excellentcrates.menu.CrateMenuConfig;
 import su.nightexpress.nightcore.ui.menu.data.Filled;
 import su.nightexpress.nightcore.ui.menu.data.MenuFiller;
 import su.nightexpress.nightcore.ui.menu.data.MenuLoader;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.Lists;
 import su.nightexpress.nightcore.util.NumberUtil;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
@@ -35,7 +35,7 @@ import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.tag.Tags.*;
 
 @SuppressWarnings("UnstableApiUsage")
-public class MilestonesMenu extends LinkedMenu<CratesPlugin, CrateSource> implements Filled<Milestone>, ConfigBased {
+public class MilestonesMenu extends LinkedCrateMenu<CrateSource> implements Filled<Milestone>, CrateMenuConfig {
 
     private static final String PLACEHOLDER_OPENINGS_LEFT = "%openings_left%";
 
@@ -191,7 +191,7 @@ public class MilestonesMenu extends LinkedMenu<CratesPlugin, CrateSource> implem
 
         loader.addDefaultItem(MenuItem.buildReturn(this, 22, (viewer, event) -> {
             CrateSource source = this.getLink(viewer.getPlayer());
-            this.runNextTick(() -> plugin.getCrateManager().previewCrate(viewer.getPlayer(), source));
+            this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getCrateManager().previewCrate(viewer.getPlayer(), source));
         }).setPriority(MenuItem.HIGH_PRIORITY));
 
         loader.addDefaultItem(MenuItem.buildNextPage(this, 17).setPriority(MenuItem.HIGH_PRIORITY));

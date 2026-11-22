@@ -1,5 +1,6 @@
 package su.nightexpress.excellentcrates.key;
 
+import com.github.Anon8281.universalScheduler.scheduling.tasks.MyScheduledTask;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -28,9 +29,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 public class KeyManager extends AbstractManager<CratesPlugin> {
+
+    private MyScheduledTask saveTask;
 
     private final DialogRegistry dialogs;
 
@@ -39,7 +43,7 @@ public class KeyManager extends AbstractManager<CratesPlugin> {
     public KeyManager(@NotNull CratesPlugin plugin, @NotNull DialogRegistry dialogs) {
         super(plugin);
         this.dialogs = dialogs;
-        this.keyByIdMap = new HashMap<>();
+        this.keyByIdMap = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -47,14 +51,15 @@ public class KeyManager extends AbstractManager<CratesPlugin> {
         this.loadCost();
         this.loadKeys();
         this.loadDialogs();
-        this.plugin.runTask(task -> this.reportProblems()); // When everything is loaded.
+        this.plugin.getTaskScheduler().runTask(this::reportProblems); // When everything is loaded.
 
         this.addListener(new KeyListener(this.plugin, this));
-        this.addAsyncTask(this::saveKeys, Config.CRATE_SAVE_INTERVAL.get()); // TODO Config
+        this.saveTask = this.plugin.repeatAsync(this::saveKeys, Config.CRATE_SAVE_INTERVAL.get());
     }
 
     @Override
     protected void onShutdown() {
+        if (this.saveTask != null) this.saveTask.cancel();
         this.saveKeys();
         this.keyByIdMap.clear();
     }

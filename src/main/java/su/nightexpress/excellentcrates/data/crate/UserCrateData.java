@@ -4,11 +4,11 @@ import su.nightexpress.nightcore.util.TimeUtil;
 
 public class UserCrateData {
 
-    private long cooldownTimestamp;
-    private int openingStreak;
+    private volatile long cooldownTimestamp;
+    private volatile int openingStreak;
 
-    private int  openings;
-    private int milestone;
+    private volatile int  openings;
+    private volatile int milestone;
 
     public UserCrateData() {
         this(0L, 0, 0, 0);

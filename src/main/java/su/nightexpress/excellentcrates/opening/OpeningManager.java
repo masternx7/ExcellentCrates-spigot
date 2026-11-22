@@ -1,5 +1,6 @@
 package su.nightexpress.excellentcrates.opening;
 
+import com.github.Anon8281.universalScheduler.scheduling.tasks.MyScheduledTask;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -25,8 +26,11 @@ public class OpeningManager extends AbstractManager<CratesPlugin> {
 
     private final Map<String, OpeningProvider> providerByIdMap;
     private final Map<UUID, Opening>           openingByPlayerMap;
+    private final Map<UUID, MyScheduledTask>   openingTasks = new ConcurrentHashMap<>();
 
     private final DummyProvider dummyProvider;
+    private MyScheduledTask tickTask;
+    private volatile boolean acceptingOpenings = true;
 
     public OpeningManager(@NotNull CratesPlugin plugin) {
         super(plugin);
@@ -42,12 +46,22 @@ public class OpeningManager extends AbstractManager<CratesPlugin> {
 
         this.addListener(new OpeningListener(this.plugin, this));
 
-        this.addTask(this::tickOpenings, 1L);
+        if (!CratesPlugin.isRegionThreaded()) {
+            this.tickTask = this.plugin.getTaskScheduler().runTaskTimer(this::tickOpenings, 1L, 1L);
+        }
     }
 
     @Override
     protected void onShutdown() {
-        this.getOpenings().forEach(Opening::stop);
+        this.acceptingOpenings = false;
+        if (this.tickTask != null) this.tickTask.cancel();
+        this.openingTasks.values().forEach(MyScheduledTask::cancel);
+        this.openingTasks.clear();
+        this.getOpenings().forEach(opening -> {
+            if (!CratesPlugin.isRegionThreaded() || this.plugin.getTaskScheduler().isEntityThread(opening.getPlayer())) {
+                opening.stop();
+            }
+        });
         this.providerByIdMap.clear();
         this.openingByPlayerMap.clear();
     }
@@ -152,6 +166,7 @@ public class OpeningManager extends AbstractManager<CratesPlugin> {
     }
 
     public void tickOpenings() {
+        if (CratesPlugin.isRegionThreaded()) return;
         this.getOpenings().forEach(Opening::tick);
     }
 
@@ -160,19 +175,29 @@ public class OpeningManager extends AbstractManager<CratesPlugin> {
     }
 
     public void stopOpening(@NotNull Player player) {
-        Opening opening = this.removeOpening(player);
-        if (opening == null) return;
+        this.plugin.onEntityThread(player, () -> {
+            Opening opening = this.getOpening(player);
+            if (opening == null) return;
 
-        opening.stop();
+            try {
+                opening.stop();
+            }
+            finally {
+                if (this.getOpening(player) == opening) this.removeOpening(player);
+            }
+        });
     }
 
     @Nullable
     public Opening removeOpening(@NotNull Player player) {
-        return this.openingByPlayerMap.remove(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        MyScheduledTask task = this.openingTasks.remove(playerId);
+        if (task != null) task.cancel();
+        return this.openingByPlayerMap.remove(playerId);
     }
 
     public boolean isOpeningAvailable(@NotNull Player player) {
-        return !this.isOpening(player);
+        return this.acceptingOpenings && !this.isOpening(player);
     }
 
     @NotNull
@@ -189,10 +214,27 @@ public class OpeningManager extends AbstractManager<CratesPlugin> {
     }
 
     public void startOpening(@NotNull Player player, @NotNull Opening opening, boolean instaRoll) {
-        this.openingByPlayerMap.putIfAbsent(player.getUniqueId(), opening);
+        this.plugin.onEntityThread(player, () -> this.tryStartOpening(player, opening, instaRoll));
+    }
 
+    public boolean tryStartOpening(@NotNull Player player, @NotNull Opening opening, boolean instaRoll) {
+        UUID playerId = player.getUniqueId();
+        synchronized (this) {
+            if (!this.acceptingOpenings || this.openingByPlayerMap.putIfAbsent(playerId, opening) != null) return false;
+        }
         opening.start(); // Start ticking
 
         if (instaRoll) opening.instaRoll();
+        if (CratesPlugin.isRegionThreaded() && this.getOpening(player) == opening) {
+            this.openingTasks.put(playerId, this.plugin.getTaskScheduler().runTaskTimer(player, () -> {
+                opening.tick();
+                if (!opening.isRunning() && this.getOpening(player) == opening) this.removeOpening(player);
+            }, 1L, 1L));
+        }
+        return true;
+    }
+
+    public synchronized void stopAcceptingOpenings() {
+        this.acceptingOpenings = false;
     }
 }

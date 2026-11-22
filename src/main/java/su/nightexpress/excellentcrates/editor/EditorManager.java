@@ -2,7 +2,11 @@ package su.nightexpress.excellentcrates.editor;
 
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.Objects;
+import java.util.stream.Stream;
 import su.nightexpress.excellentcrates.CratesPlugin;
+import su.nightexpress.excellentcrates.menu.CrateMenu;
 import su.nightexpress.excellentcrates.api.crate.Reward;
 import su.nightexpress.excellentcrates.crate.cost.Cost;
 import su.nightexpress.excellentcrates.crate.impl.Crate;
@@ -56,19 +60,11 @@ public class EditorManager extends AbstractManager<CratesPlugin> {
 
     @Override
     protected void onShutdown() {
-        if (this.crateListMenu != null) this.crateListMenu.clear();
-        if (this.crateOptionsMenu != null) this.crateOptionsMenu.clear();
-        if (this.costsListMenu != null) this.costsListMenu.clear();
-        if (this.costOptionsMenu != null) this.costOptionsMenu.clear();
-        if (this.crateMilestonesMenu != null) this.crateMilestonesMenu.clear();
-        if (this.rewardListMenu != null) this.rewardListMenu.clear();
-        if (this.rewardOptionsMenu != null) this.rewardOptionsMenu.clear();
-        if (this.rewardContentMenu != null) this.rewardContentMenu.clear();
-
-        if (this.keyListMenu != null) this.keyListMenu.clear();
-        if (this.keyOptionsMenu != null) this.keyOptionsMenu.clear();
-
-        if (this.editorMenu != null) this.editorMenu.clear();
+        Stream.of(
+            this.editorMenu, this.crateListMenu, this.crateOptionsMenu, this.costsListMenu, this.costOptionsMenu,
+            this.crateMilestonesMenu, this.rewardListMenu, this.rewardOptionsMenu, this.rewardContentMenu,
+            this.keyListMenu, this.keyOptionsMenu
+        ).filter(Objects::nonNull).forEach(CrateMenu::clear);
     }
 
     public void openEditor(@NotNull Player player) {

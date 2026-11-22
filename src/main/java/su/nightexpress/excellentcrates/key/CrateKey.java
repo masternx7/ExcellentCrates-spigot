@@ -19,6 +19,7 @@ import su.nightexpress.nightcore.util.problem.ProblemReporter;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 public class CrateKey implements ConfigBacked {
@@ -26,12 +27,12 @@ public class CrateKey implements ConfigBacked {
     private final Path path;
     private final String id;
 
-    private String      name;
-    private boolean     virtual;
-    private AdaptedItem item;
-    private boolean     itemStackable;
+    private volatile String      name;
+    private volatile boolean     virtual;
+    private volatile AdaptedItem item;
+    private volatile boolean     itemStackable;
 
-    private boolean dirty;
+    private final AtomicBoolean dirty = new AtomicBoolean();
 
     public CrateKey(@NotNull CratesPlugin plugin, @NotNull Path path, @NotNull String id) {
         this.path = path;
@@ -56,7 +57,7 @@ public class CrateKey implements ConfigBacked {
             AdaptedItem adaptedItem = ItemHelper.vanilla(item.getItemStack());
 
             config.remove("Item");
-            config.set("ItemData", adaptedItem);
+            ItemHelper.write(config, "ItemData", adaptedItem);
         }
 
         this.setItem(ItemHelper.read(config, "ItemData").orElse(ItemHelper.vanilla(new ItemStack(Material.TRIAL_KEY))));
@@ -68,17 +69,21 @@ public class CrateKey implements ConfigBacked {
         this.saveIfDirty();
     }
 
-    public void saveIfDirty() {
-        if (this.dirty) {
+    public synchronized void saveIfDirty() {
+        if (!this.dirty.getAndSet(false)) return;
+        try {
             this.loadConfig().edit(this::write);
-            this.dirty = false;
+        }
+        catch (RuntimeException exception) {
+            this.markDirty();
+            throw exception;
         }
     }
 
     private void write(@NotNull FileConfig config) {
         config.set("Name", this.name);
         config.set("Virtual", this.virtual);
-        config.set("ItemData", this.item);
+        ItemHelper.write(config, "ItemData", this.item);
         config.set("ItemStackable", this.itemStackable);
     }
 
@@ -96,7 +101,7 @@ public class CrateKey implements ConfigBacked {
     }
 
     public void markDirty() {
-        this.dirty = true;
+        this.dirty.set(true);
     }
 
     public boolean hasFile() {

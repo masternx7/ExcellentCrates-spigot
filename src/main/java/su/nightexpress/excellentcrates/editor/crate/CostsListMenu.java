@@ -19,7 +19,7 @@ import su.nightexpress.nightcore.locale.LangEntry;
 import su.nightexpress.nightcore.locale.entry.IconLocale;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 import su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers;
 
@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 
-public class CostsListMenu extends LinkedMenu<CratesPlugin, Crate> implements LangContainer {
+public class CostsListMenu extends LinkedCrateMenu<Crate> implements LangContainer {
 
     private static final int[] COST_SLOTS = {19,20,21,22,23,24,25};
     private static final int[] TOGGLE_SLOTS = {10,11,12,13,14,15,16};
@@ -85,7 +85,7 @@ public class CostsListMenu extends LinkedMenu<CratesPlugin, Crate> implements La
         this.plugin.injectLang(this);
 
         this.addItem(MenuItem.buildReturn(this, 49, (viewer, event) -> {
-            this.runNextTick(() -> this.plugin.getEditorManager().openOptionsMenu(viewer.getPlayer(), this.getLink(viewer)));
+            this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openOptionsMenu(viewer.getPlayer(), this.getLink(viewer)));
         }));
 
         this.addItem(NightItem.fromType(Material.BLACK_STAINED_GLASS_PANE)
@@ -129,7 +129,7 @@ public class CostsListMenu extends LinkedMenu<CratesPlugin, Crate> implements La
                     .setHandler((viewer1, event) -> {
                         cost.setEnabled(!cost.isEnabled());
                         crate.markDirty();
-                        this.runNextTick(() -> this.flush(viewer));
+                        this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
                     });
 
                 entryBuilder = NightItem.fromItemStack(cost.getIconStack())
@@ -146,11 +146,11 @@ public class CostsListMenu extends LinkedMenu<CratesPlugin, Crate> implements La
                         if (event.getClick() == ClickType.DROP) {
                             crate.removeCost(cost);
                             crate.markDirty();
-                            this.runNextTick(() -> this.flush(viewer));
+                            this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
                             return;
                         }
 
-                        this.runNextTick(() -> plugin.getEditorManager().openCostOptions(player, crate, cost));
+                        this.plugin.nextTick(player, () -> plugin.getEditorManager().openCostOptions(player, crate, cost));
                     });
 
                 statusBuilder = NightItem.fromType(!isValid ? Material.RED_STAINED_GLASS_PANE : (hasInvalids ? Material.YELLOW_STAINED_GLASS_PANE : Material.LIME_STAINED_GLASS_PANE))

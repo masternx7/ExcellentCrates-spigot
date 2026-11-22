@@ -25,7 +25,7 @@ import su.nightexpress.nightcore.locale.entry.IconLocale;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.click.ClickResult;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.Players;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
 
@@ -35,7 +35,7 @@ import static su.nightexpress.excellentcrates.Placeholders.COST_NAME;
 import static su.nightexpress.excellentcrates.Placeholders.GENERIC_STATE;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.GREEN;
 
-public class CostOptionsMenu extends LinkedMenu<CratesPlugin, CostOptionsMenu.Data> implements LangContainer {
+public class CostOptionsMenu extends LinkedCrateMenu<CostOptionsMenu.Data> implements LangContainer {
 
     private static final IconLocale LOCALE_OPTION_NAME = LangEntry.iconBuilder("Editor.CostOptions.Name")
         .name("Name")
@@ -72,7 +72,7 @@ public class CostOptionsMenu extends LinkedMenu<CratesPlugin, CostOptionsMenu.Da
         this.itemDetection = true;
 
         this.addItem(MenuItem.buildReturn(this, 49, (viewer, event) -> {
-            this.runNextTick(() -> plugin.getEditorManager().openCosts(viewer.getPlayer(), this.getLink(viewer).crate));
+            this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getEditorManager().openCosts(viewer.getPlayer(), this.getLink(viewer).crate));
         }));
 
         this.addItem(NightItem.fromType(Material.GLASS_PANE)
@@ -140,7 +140,7 @@ public class CostOptionsMenu extends LinkedMenu<CratesPlugin, CostOptionsMenu.Da
             .setHandler((viewer1, event) -> {
                 if (event.isRightClick()) {
                     this.itemDetection = !this.itemDetection;
-                    this.runNextTick(() -> this.flush(viewer));
+                    this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
                     return;
                 }
 
@@ -152,7 +152,7 @@ public class CostOptionsMenu extends LinkedMenu<CratesPlugin, CostOptionsMenu.Da
                 crate.markDirty();
                 Players.addItem(player, cursor);
                 event.getView().setCursor(null);
-                this.runNextTick(() -> this.flush(viewer));
+                this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
             })
             .build()
         );
@@ -168,13 +168,13 @@ public class CostOptionsMenu extends LinkedMenu<CratesPlugin, CostOptionsMenu.Da
                     if (event.isLeftClick()) {
                         entry.openEditor(player, () -> {
                             crate.markDirty();
-                            this.runNextTick(() -> this.flush(viewer));
+                            this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
                         });
                     }
                     else if (event.getClick() == ClickType.DROP) {
                         cost.removeEntry(entry);
                         crate.markDirty();
-                        this.runNextTick(() -> this.flush(viewer));
+                        this.plugin.nextTick(viewer.getPlayer(), () -> this.flush(viewer));
                     }
                 });
             }

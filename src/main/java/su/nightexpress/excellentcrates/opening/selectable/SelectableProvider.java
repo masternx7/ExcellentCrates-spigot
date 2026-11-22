@@ -25,7 +25,7 @@ public class SelectableProvider extends AbstractProvider {
         this.selectionAmount = ConfigValue.create("Selection.Amount", this.selectionAmount).read(config);
 
         this.menu = new SelectableMenu(this.plugin);
-        this.menu.load(config);
+        this.menu.load(this.plugin, config);
     }
 
     @Override

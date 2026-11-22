@@ -46,15 +46,18 @@
 - [**PlaceholderAPI**](https://nightexpressdev.com/excellentcrates/hooks/placeholder_api/) Support!
 
 ## System Requirements
-- Server Software: [**Spigot**](https://www.spigotmc.org/link-forums/88/) or [**Paper**](https://papermc.io/downloads/paper)
+- Server Software: [**Spigot**](https://www.spigotmc.org/link-forums/88/), [**Paper**](https://papermc.io/downloads/paper), or [**Folia**](https://papermc.io/downloads/folia)
 - Server Version: <span style="color:red">**1.21.8**</span> or above
 - Java Version: [**21**](https://adoptium.net/temurin/releases) or above
 - Dependencies:
-    - [**nightcore**](https://nightexpressdev.com/nightcore/) - Plugin engine.
+    - [**NightCore 2.16.7**](https://modrinth.com/plugin/nightcore/version/2.16.7)
 - Optional Plugins:
     - [**PacketEvents**](https://spigotmc.org/resources/80279/) or [**ProtocolLib**](https://ci.dmulloy2.net/job/ProtocolLib/) - Crate holograms.
-- Folia Supported: <span style="color:red">**No**</span>
 - Forge Supported: <span style="color:red">**No**</span>
+
+## Linking crates
+
+Open the crate editor and select **Linked Blocks and Shulkers** to get a Link Tool. Hold it in your main hand and right-click each block or Shulker entity you want to link. Every linked target can preview and open the same crate. Shulker links are saved by entity UUID and follow the entity when it moves. Press the drop key over the linking option in the editor to unlink every target for that crate.
 
 ## Links
 - [SpigotMC](https://spigotmc.org/resources/48732/)

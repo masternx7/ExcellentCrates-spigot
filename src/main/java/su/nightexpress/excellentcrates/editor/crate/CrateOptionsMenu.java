@@ -25,7 +25,7 @@ import su.nightexpress.nightcore.locale.entry.IconLocale;
 import su.nightexpress.nightcore.ui.menu.MenuViewer;
 import su.nightexpress.nightcore.ui.menu.click.ClickResult;
 import su.nightexpress.nightcore.ui.menu.item.MenuItem;
-import su.nightexpress.nightcore.ui.menu.type.LinkedMenu;
+import su.nightexpress.excellentcrates.menu.LinkedCrateMenu;
 import su.nightexpress.nightcore.util.Players;
 import su.nightexpress.nightcore.util.StringUtil;
 import su.nightexpress.nightcore.util.bukkit.NightItem;
@@ -37,7 +37,7 @@ import java.util.stream.IntStream;
 import static su.nightexpress.excellentcrates.Placeholders.*;
 import static su.nightexpress.nightcore.util.text.night.wrapper.TagWrappers.*;
 
-public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements LangContainer {
+public class CrateOptionsMenu extends LinkedCrateMenu<Crate> implements LangContainer {
 
     private static final IconLocale LOCALE_DELETE = LangEntry.iconBuilder("Editor.Button.Crate.Delete").accentColor(RED).name("Delete Crate")
         .appendInfo("Permanently deletes the crate.").br()
@@ -90,11 +90,11 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
         .build();
 
     private static final IconLocale LOCALE_LINKED_BLOCKS = LangEntry.iconBuilder("Editor.Button.Crate.LinkedBlocks")
-        .name("Linked Block")
-        .rawLore(DARK_GRAY.wrap("Press " + GOLD.wrap("[" + TagWrappers.KEY.apply("key.drop") + "]") + " to unlink.")).br()
+        .name("Linked Blocks and Entities")
+        .rawLore(DARK_GRAY.wrap("Press " + GOLD.wrap("[" + TagWrappers.KEY.apply("key.drop") + "]") + " to unlink all targets.")).br()
         .appendCurrent("Linked", GENERIC_STATE).br()
-        .appendInfo("Link the crate to a block by", "using the link tool.").br()
-        .appendInfo("Interacting with the linked block", "will preview and open the crate.").br()
+        .appendInfo("Right-click blocks or entity hitboxes", "(e.g. CraftEngine furniture)", "with the link tool to link them.").br()
+        .appendInfo("Each linked target can preview", "and open the crate.").br()
         .appendClick("Click to get link tool")
         .build();
 
@@ -169,7 +169,7 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
         this.plugin.injectLang(this);
 
         this.addItem(MenuItem.buildReturn(this, 49, (viewer, event) -> {
-            this.runNextTick(() -> this.plugin.getEditorManager().openCrateList(viewer.getPlayer()));
+            this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openCrateList(viewer.getPlayer()));
         }));
 
         this.addItem(MenuItem.background(Material.BLACK_STAINED_GLASS_PANE, IntStream.range(45, 54).toArray()));
@@ -210,7 +210,7 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
                     if (event.isLeftClick()) {
                         crate.setItemStackable(!crate.isItemStackable());
                         crate.markDirty();
-                        this.runNextTick(flush);
+                        this.plugin.nextTick(player, flush);
                     }
                     return;
                 }
@@ -247,18 +247,17 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
 
         viewer.addItem(NightItem.fromType(Material.BEACON)
             .localized(LOCALE_LINKED_BLOCKS)
-            .replacement(replacer -> replacer.replace(GENERIC_STATE, () -> CoreLang.STATE_YES_NO.get(!crate.getBlockPositions().isEmpty())))
+            .replacement(replacer -> replacer.replace(GENERIC_STATE, () -> CoreLang.STATE_YES_NO.get(crate.countLinks() > 0)))
             .toMenuItem().setSlots(15).setHandler((viewer1, event) -> {
                 if (event.getClick() == ClickType.DROP) {
                     crate.removeHologram();
-                    crate.clearBlockPositions();
-                    crate.markDirty();
-                    this.runNextTick(flush);
+                    crate.clearLinks();
+                    this.plugin.nextTick(player, flush);
                     return;
                 }
 
                 this.plugin.getCrateManager().giveLinkTool(player, crate);
-                this.runNextTick(player::closeInventory);
+                this.plugin.nextTick(player, player::closeInventory);
             }).build()
         );
 
@@ -268,14 +267,14 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
             .toMenuItem().setSlots(16).setHandler((viewer1, event) -> {
                 crate.setPushbackEnabled(!crate.isPushbackEnabled());
                 crate.markDirty();
-                this.runNextTick(flush);
+                this.plugin.nextTick(player, flush);
             }).build()
         );
 
         viewer.addItem(NightItem.fromType(Material.TRIAL_KEY)
             .localized(LOCALE_COST_OPTIONS)
             .toMenuItem().setSlots(28).setHandler((viewer1, event) -> {
-                this.runNextTick(() -> plugin.getEditorManager().openCosts(viewer.getPlayer(), crate));
+                this.plugin.nextTick(viewer.getPlayer(), () -> plugin.getEditorManager().openCosts(viewer.getPlayer(), crate));
             }).build()
         );
 
@@ -288,7 +287,7 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
             .toMenuItem().setSlots(29).setHandler((viewer1, event) -> {
                 crate.setPermissionRequired(!crate.isPermissionRequired());
                 crate.markDirty();
-                this.runNextTick(flush);
+                this.plugin.nextTick(player, flush);
             }).build()
         );
 
@@ -339,7 +338,7 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
                 .replace(GENERIC_AMOUNT, () -> CoreLang.formatEntry(String.valueOf(crate.countRewards()), crate.countRewards() > 0))
             )
             .toMenuItem().setSlots(33).setHandler((viewer1, event) -> {
-                this.runNextTick(() -> this.plugin.getEditorManager().openRewardList(viewer.getPlayer(), crate));
+                this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openRewardList(viewer.getPlayer(), crate));
             }).build()
         );
 
@@ -351,7 +350,7 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
                 )
                 .toMenuItem().setSlots(34).setHandler((viewer1, event) -> {
                     // TODO crate.setMilestonesRepeatable(!crate.isMilestonesRepeatable());
-                    this.runNextTick(() -> this.plugin.getEditorManager().openMilestones(viewer.getPlayer(), crate));
+                    this.plugin.nextTick(viewer.getPlayer(), () -> this.plugin.getEditorManager().openMilestones(viewer.getPlayer(), crate));
                 }).build()
             );
         }
@@ -362,7 +361,7 @@ public class CrateOptionsMenu extends LinkedMenu<CratesPlugin, Crate> implements
                 if (event.getClick() != ClickType.DROP) return;
 
                 this.plugin.getCrateManager().delete(crate);
-                this.runNextTick(() -> this.plugin.getEditorManager().openCrateList(player));
+                this.plugin.nextTick(player, () -> this.plugin.getEditorManager().openCrateList(player));
             }).build()
         );
 

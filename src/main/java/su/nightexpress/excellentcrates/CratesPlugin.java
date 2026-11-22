@@ -1,6 +1,15 @@
 package su.nightexpress.excellentcrates;
 
+import com.github.Anon8281.universalScheduler.UniversalScheduler;
+import com.github.Anon8281.universalScheduler.scheduling.schedulers.TaskScheduler;
+import com.github.Anon8281.universalScheduler.scheduling.tasks.MyScheduledTask;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import su.nightexpress.excellentcrates.api.addon.CratesAddon;
 import su.nightexpress.excellentcrates.command.BaseCommands;
 import su.nightexpress.excellentcrates.config.Config;
@@ -16,6 +25,7 @@ import su.nightexpress.excellentcrates.editor.EditorManager;
 import su.nightexpress.excellentcrates.hologram.HologramManager;
 import su.nightexpress.excellentcrates.hooks.impl.PlaceholderHook;
 import su.nightexpress.excellentcrates.key.KeyManager;
+import su.nightexpress.excellentcrates.menu.MenuSessions;
 import su.nightexpress.excellentcrates.opening.OpeningManager;
 import su.nightexpress.excellentcrates.opening.ProviderRegistry;
 import su.nightexpress.excellentcrates.registry.CratesRegistries;
@@ -23,7 +33,10 @@ import su.nightexpress.excellentcrates.user.UserManager;
 import su.nightexpress.nightcore.NightPlugin;
 import su.nightexpress.nightcore.commands.command.NightCommand;
 import su.nightexpress.nightcore.config.PluginDetails;
+import su.nightexpress.nightcore.core.config.CoreLang;
 import su.nightexpress.nightcore.util.Plugins;
+import su.nightexpress.nightcore.util.Players;
+import su.nightexpress.nightcore.util.bridge.Software;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +44,149 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 public class CratesPlugin extends NightPlugin {
+
+    private TaskScheduler taskScheduler;
+    private volatile Object lifecycle = new Object();
+    private boolean reloading;
+    private MenuSessions menuSessions;
+
+    @Override
+    public void onEnable() {
+        this.taskScheduler = UniversalScheduler.getScheduler(this);
+        super.onEnable();
+    }
+
+    @Override
+    public void onDisable() {
+        try {
+            super.onDisable();
+        }
+        finally {
+            if (this.taskScheduler != null) this.taskScheduler.cancelTasks();
+        }
+    }
+
+    @NotNull
+    public TaskScheduler getTaskScheduler() {
+        return this.taskScheduler;
+    }
+
+    public static boolean isRegionThreaded() {
+        return UniversalScheduler.isFolia || UniversalScheduler.isCanvas;
+    }
+
+    public void onEntityThread(@NotNull Entity entity, @NotNull Runnable action) {
+        if (this.taskScheduler.isEntityThread(entity)) action.run();
+        else if (this.isEnabled()) this.taskScheduler.runTask(entity, this.currentLifecycle(action));
+    }
+
+    public void onRegionThread(@NotNull Location location, @NotNull Runnable action) {
+        if (this.taskScheduler.isRegionThread(location)) action.run();
+        else if (this.isEnabled()) this.taskScheduler.runTask(location, this.currentLifecycle(action));
+    }
+
+    public void nextTick(@NotNull Entity entity, @NotNull Runnable action) {
+        if (this.isEnabled()) this.taskScheduler.runTaskLater(entity, this.currentLifecycle(action), 1L);
+    }
+
+    @NotNull
+    public MenuSessions getMenuSessions() {
+        return this.menuSessions;
+    }
+
+    @NotNull
+    private Runnable currentLifecycle(@NotNull Runnable action) {
+        Object current = this.lifecycle;
+        return () -> {
+            if (this.lifecycle == current) action.run();
+        };
+    }
+
+    @Override
+    public void doReload(@NotNull CommandSender sender) {
+        if (!isRegionThreaded()) {
+            super.doReload(sender);
+            return;
+        }
+        this.requestRegionReload(sender);
+    }
+
+    @Override
+    public void reload() {
+        if (!isRegionThreaded()) {
+            super.reload();
+            return;
+        }
+        this.requestRegionReload(null);
+    }
+
+    private void requestRegionReload(@Nullable CommandSender sender) {
+        this.taskScheduler.runTask(() -> {
+            if (this.reloading) return;
+            this.reloading = true;
+            this.menuSessions.stopAcceptingViews();
+            this.openingManager.stopAcceptingOpenings();
+            this.openingManager.getOpenings().forEach(opening -> this.openingManager.stopOpening(opening.getPlayer()));
+            this.closeMenusForReload(sender);
+        });
+    }
+
+    private void closeMenusForReload(@Nullable CommandSender sender) {
+        if (this.menuSessions.hasPendingOpens()) {
+            this.taskScheduler.runTaskLater(() -> this.closeMenusForReload(sender), 1L);
+            return;
+        }
+        this.menuSessions.closeViewers();
+        this.finishReload(sender);
+    }
+
+    private void finishReload(@Nullable CommandSender sender) {
+        if (this.menuSessions.hasViewers() || !this.openingManager.getOpenings().isEmpty()) {
+            this.taskScheduler.runTaskLater(() -> this.finishReload(sender), 1L);
+            return;
+        }
+
+        try {
+            super.reload();
+            if (sender != null) {
+                Runnable reply = () -> CoreLang.PLUGIN_RELOADED.withPrefix(this).send(sender);
+                if (sender instanceof Player player) this.onEntityThread(player, reply);
+                else reply.run();
+            }
+        }
+        finally {
+            this.reloading = false;
+        }
+    }
+
+    public void dispatchCrateCommands(@NotNull Player player, @NotNull List<String> commands) {
+        if (commands.isEmpty()) return;
+        if (!isRegionThreaded()) {
+            Players.dispatchCommands(player, commands);
+            return;
+        }
+
+        this.onEntityThread(player, () -> {
+            var replacePlayer = Placeholders.forPlayerWithPAPI(player);
+            for (String command : commands) {
+                boolean asPlayer = command.startsWith(Players.PLAYER_COMMAND_PREFIX);
+                String raw = asPlayer ? command.substring(Players.PLAYER_COMMAND_PREFIX.length()) : command;
+                String resolved = replacePlayer.apply(raw).trim();
+                if (resolved.isEmpty()) continue;
+
+                if (asPlayer) this.nextTick(player, () -> Bukkit.dispatchCommand(player, resolved));
+                else if (this.isEnabled()) {
+                    this.taskScheduler.runTask(this.currentLifecycle(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), resolved)));
+                }
+            }
+        });
+    }
+
+    @Nullable
+    public MyScheduledTask repeatAsync(@NotNull Runnable action, int seconds) {
+        long ticks = seconds * 20L;
+        return ticks > 0 ? this.taskScheduler.runTaskTimerAsynchronously(action, ticks, ticks) : null;
+    }
 
     private final List<CratesAddon> addons = new ArrayList<>();
 
@@ -65,6 +221,7 @@ public class CratesPlugin extends NightPlugin {
     protected void onStartup() {
         CratesAPI.load(this);
         Keys.load(this);
+        this.menuSessions = new MenuSessions(this);
     }
 
     @Override
@@ -76,6 +233,8 @@ public class CratesPlugin extends NightPlugin {
     public void enable() {
         this.crateLogger = new CrateLogger(this);
         this.dialogRegistry = new DialogRegistry(this);
+        this.getServer().getPluginManager().registerEvents(
+            Software.get().createDialogListener(this.dialogRegistry::handleClick), this);
 
         ProviderRegistry.load();
         CratesRegistries.load(this);
@@ -84,6 +243,7 @@ public class CratesPlugin extends NightPlugin {
 
         this.dataHandler = new DataHandler(this);
         this.dataHandler.setup();
+        this.dataHandler.updateRewardLimits();
 
         this.dataManager = new DataManager(this);
         this.dataManager.setup();
@@ -108,20 +268,21 @@ public class CratesPlugin extends NightPlugin {
         this.editorManager = new EditorManager(this, this.dialogRegistry);
         this.editorManager.setup();
 
-        this.dataHandler.updateRewardLimits();
-
         if (Plugins.hasPlaceholderAPI()) {
             PlaceholderHook.setup(this);
         }
 
 
 
+        this.menuSessions.start();
         this.loadCommands();
         this.proceedAddons(CratesAddon::onLoad);
     }
 
     @Override
     public void disable() {
+        if (this.menuSessions != null) this.menuSessions.stopAcceptingViews();
+        this.lifecycle = new Object();
         if (this.editorManager != null) this.editorManager.shutdown();
         if (this.openingManager != null) this.openingManager.shutdown();
         if (this.keyManager != null) this.keyManager.shutdown();
@@ -139,6 +300,11 @@ public class CratesPlugin extends NightPlugin {
 
         CratesRegistries.clear();
         ProviderRegistry.clear();
+    }
+
+    @NotNull
+    public DialogRegistry getCrateDialogs() {
+        return this.dialogRegistry;
     }
 
     @Override

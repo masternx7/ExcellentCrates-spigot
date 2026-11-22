@@ -183,6 +183,15 @@ public class Lang implements LangContainer {
         " "
     );
 
+    public static final MessageLocale CRATE_LINK_DONE = LangEntry.builder("Crate.Link.Done").chatMessage(
+        GRAY.wrap("Linked " + GREEN.wrap(CRATE_NAME) + " at " + LOCATION_WORLD + " " + LOCATION_X + ", " + LOCATION_Y + ", " + LOCATION_Z
+            + ". Linked targets " + GREEN.wrap(GENERIC_AMOUNT) + ".")
+    );
+
+    public static final MessageLocale CRATE_LINK_OCCUPIED = LangEntry.builder("Crate.Link.Occupied").chatMessage(
+        SOFT_RED.wrap("This target is already linked to another crate.")
+    );
+
     public static final MessageLocale CRATE_PREVIEW_ERROR_COOLDOWN = LangEntry.builder("Crate.Preview.Error.Cooldown").chatMessage(
         GRAY.wrap("You can preview this crate again in " + SOFT_RED.wrap(GENERIC_TIME))
     );

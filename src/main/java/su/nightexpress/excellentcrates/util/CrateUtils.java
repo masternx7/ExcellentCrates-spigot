@@ -4,6 +4,8 @@ import org.bukkit.*;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import su.nightexpress.excellentcrates.CratesAPI;
+import su.nightexpress.excellentcrates.CratesPlugin;
 import su.nightexpress.excellentcrates.config.Config;
 import su.nightexpress.excellentcrates.config.Keys;
 import su.nightexpress.excellentcrates.crate.impl.Crate;
@@ -31,6 +33,8 @@ public class CrateUtils {
     }
 
     public static boolean isInEffectRange(@NotNull Player player, @NotNull Location location) {
+        if (CratesPlugin.isRegionThreaded() && !CratesAPI.getPlugin().getTaskScheduler().isEntityThread(player)) return false;
+
         World world = location.getWorld();
         int distance = Config.CRATE_EFFECTS_VISIBILITY_DISTANCE.get();
 
@@ -57,7 +61,7 @@ public class CrateUtils {
             .hideAllComponents()
             .setDisplayName(TagWrappers.GOLD.and(TagWrappers.BOLD).wrap("Link Tool"))
             .setLore(Lists.newList(
-                TagWrappers.GRAY.wrap("Click a block to link it"),
+                TagWrappers.GRAY.wrap("Right-click blocks or entity hitboxes"),
                 TagWrappers.GRAY.wrap("with the crate!")
             ));
     }
