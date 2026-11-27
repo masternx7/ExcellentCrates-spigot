@@ -34,6 +34,8 @@ import su.nightexpress.nightcore.NightPlugin;
 import su.nightexpress.nightcore.commands.command.NightCommand;
 import su.nightexpress.nightcore.config.PluginDetails;
 import su.nightexpress.nightcore.core.config.CoreLang;
+import su.nightexpress.nightcore.integration.item.ItemBridge;
+import su.nightexpress.nightcore.integration.item.ItemBridgeProvider;
 import su.nightexpress.nightcore.util.Plugins;
 import su.nightexpress.nightcore.util.Players;
 import su.nightexpress.nightcore.util.bridge.Software;
@@ -113,6 +115,8 @@ public class CratesPlugin extends NightPlugin {
 
     @Override
     public void reload() {
+        this.disableNightCoreExcellentCratesProvider();
+
         if (!isRegionThreaded()) {
             super.reload();
             return;
@@ -147,6 +151,7 @@ public class CratesPlugin extends NightPlugin {
         }
 
         try {
+            this.disableNightCoreExcellentCratesProvider();
             super.reload();
             if (sender != null) {
                 Runnable reply = () -> CoreLang.PLUGIN_RELOADED.withPrefix(this).send(sender);
@@ -222,6 +227,24 @@ public class CratesPlugin extends NightPlugin {
         CratesAPI.load(this);
         Keys.load(this);
         this.menuSessions = new MenuSessions(this);
+        this.disableNightCoreExcellentCratesProvider();
+    }
+
+    private void disableNightCoreExcellentCratesProvider() {
+        // NightCore 2.16+ ships a v7 ExcellentCrates item provider. Its API classes do not exist in this v6 build,
+        // so ItemBridge would throw NoClassDefFoundError as soon as it tries to inspect an item.
+        try {
+            if (!ItemBridge.isAvailable()) return;
+
+            ItemBridgeProvider bridge = ItemBridge.get();
+            if (bridge.getRegisteredProvider("excellent_crates") == null) return;
+
+            bridge.unregisterProvider("excellent_crates");
+            this.info("Disabled NightCore's ExcellentCrates v7 item integration (v6 API is in use).");
+        }
+        catch (Throwable throwable) {
+            this.warn("Could not disable NightCore's ExcellentCrates item integration: " + throwable.getMessage());
+        }
     }
 
     @Override

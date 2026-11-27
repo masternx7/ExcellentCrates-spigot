@@ -66,7 +66,13 @@ public class ItemHelper {
     }
 
     public static boolean isCustom(@NotNull ItemStack itemStack) {
-        return !ItemBridge.get().isBukkitOnly(itemStack);
+        try {
+            return !ItemBridge.get().isBukkitOnly(itemStack);
+        }
+        catch (LinkageError exception) {
+            // A broken third-party item provider must not break crate editing.
+            return false;
+        }
     }
 
     @NotNull
@@ -76,7 +82,13 @@ public class ItemHelper {
 
     @NotNull
     public static AdaptedItem adapt(@NotNull ItemStack itemStack) {
-        return ItemBridge.get().adapt(itemStack).orElseGet(() -> vanilla(itemStack));
+        try {
+            return ItemBridge.get().adapt(itemStack).orElseGet(() -> vanilla(itemStack));
+        }
+        catch (LinkageError exception) {
+            // A broken third-party item provider must not break crate editing.
+            return vanilla(itemStack);
+        }
     }
 
     @NotNull
