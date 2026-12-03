@@ -38,6 +38,7 @@ import su.nightexpress.excellentcrates.crate.menu.MilestonesMenu;
 import su.nightexpress.excellentcrates.crate.menu.OpeningAmountMenu;
 import su.nightexpress.excellentcrates.crate.menu.OpeningCostMenu;
 import su.nightexpress.excellentcrates.crate.menu.PreviewMenu;
+import su.nightexpress.excellentcrates.crate.menu.StudioCratePreview;
 import su.nightexpress.excellentcrates.data.crate.GlobalCrateData;
 import su.nightexpress.excellentcrates.data.crate.UserCrateData;
 import su.nightexpress.excellentcrates.data.reward.RewardData;
@@ -89,6 +90,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
     private final Map<UUID, Long>          previewCooldown;
 
     private CraftEngineHook craftEngineHook;
+    private StudioCratePreview studioPreview;
     private OpeningCostMenu   costMenu;
     private OpeningAmountMenu amountMenu;
     private MilestonesMenu    milestonesMenu;
@@ -111,6 +113,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
 
         this.loadRarities();
         this.loadPreviews();
+        this.loadStudioPreview();
         this.loadCrates();
         this.loadUI();
         this.loadDialogs();
@@ -135,6 +138,7 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
             this.craftEngineHook = null;
         }
         this.saveCrates();
+        this.closeStudioPreview();
 
         List<Menu> menus = new ArrayList<>(this.previewByIdMap.values());
         if (this.milestonesMenu != null) menus.add(this.milestonesMenu);
@@ -206,6 +210,28 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
             PreviewMenu menu = new PreviewMenu(plugin, config);
             String id = config.getFile().getName().replace(".yml", "").toLowerCase();
             this.previewByIdMap.put(id, menu);
+        }
+    }
+
+    private void loadStudioPreview() {
+        if (!Bukkit.getPluginManager().isPluginEnabled("DialogEngine")) return;
+        try {
+            this.studioPreview = new StudioCratePreview(this.plugin, this);
+            this.studioPreview.register();
+        } catch (RuntimeException | LinkageError failure) {
+            this.plugin.getLogger().warning("DialogEngine crate preview unavailable: " + failure);
+            this.closeStudioPreview();
+        }
+    }
+
+    private void closeStudioPreview() {
+        StudioCratePreview preview = this.studioPreview;
+        this.studioPreview = null;
+        if (preview == null) return;
+        try {
+            preview.shutdown();
+        } catch (RuntimeException | LinkageError failure) {
+            this.plugin.getLogger().warning("Could not close DialogEngine crate previews: " + failure);
         }
     }
 
@@ -560,7 +586,12 @@ public class CrateManager extends AbstractManager<CratesPlugin> {
         PreviewMenu menu = this.getPreviewById(crate.getPreviewId());
         if (menu == null) return;
 
-        menu.open(player, source);
+        this.plugin.onEntityThread(player, () -> {
+            StudioCratePreview preview = this.studioPreview;
+            if (preview != null && Placeholders.DEFAULT.equalsIgnoreCase(crate.getPreviewId())
+                && preview.show(player, source, menu)) return;
+            menu.open(player, source);
+        });
     }
 
     public void interactCrate(@NotNull Player player, @NotNull Crate crate, @NotNull InteractType action, @Nullable ItemStack item, @Nullable Block block) {

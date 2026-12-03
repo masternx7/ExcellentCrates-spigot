@@ -55,7 +55,7 @@ public class PreviewMenu extends LinkedCrateMenu<CrateSource> implements Filled<
     protected String getTitle(@NotNull MenuViewer viewer) {
         CrateSource source = this.getLink(viewer);
 
-        return source.getCrate().replacePlaceholders().apply(this.title);
+        return this.getPreviewTitle(source.getCrate());
     }
 
     @Override
@@ -77,45 +77,62 @@ public class PreviewMenu extends LinkedCrateMenu<CrateSource> implements Filled<
         var autoFill = MenuFiller.builder(this);
 
         autoFill.setSlots(this.rewardSlots);
-        autoFill.setItems((this.hideUnavailable ? crate.getRewards(player) : crate.getRewards()).stream().filter(Reward::isRollable).toList());
-        autoFill.setItemCreator(reward -> {
-            List<String> restrictions = new ArrayList<>();
-            List<String> limits = new ArrayList<>();
-
-            if (reward.fitRequirements(player)) {
-                if (reward.getLimits().isEnabled() && reward.getLimits().isAmountLimited()) {
-                    limits.addAll(Replacer.create()
-                        .replace(GENERIC_AMOUNT, () -> String.valueOf(reward.getAvailableRolls(player)))
-                        .apply(this.limitsLore)
-                    );
-                }
-            }
-            else {
-                restrictions.addAll(this.noPermissionLore);
-            }
-
-            return NightItem.fromItemStack(reward.getPreviewItem())
-                .ignoreNameAndLore()
-                .setDisplayName(this.rewardName)
-                .setLore(this.rewardLore)
-                .replacement(replacer -> {
-                        replacer
-                            .replace(GENERIC_LIMITS, limits)
-                            .replace(NO_PERMISSION, restrictions)
-                            .replace("%win_limit_amount%", limits)
-                            .replace("%win_limit_cooldown%", Collections.emptyList())
-                            .replace("%win_limit_drained%", Collections.emptyList())
-                            .replace("%win_limit_no_permission%", restrictions)
-                            .replace(reward.replacePlaceholders())
-                            .replace(crate.replacePlaceholders());
-                        if (this.applyPlaceholderAPI) {
-                            replacer.replacePlaceholderAPI(player);
-                        }
-                    }
-                );
-        });
-
+        autoFill.setItems(this.getPreviewRewards(player, crate));
+        autoFill.setItemCreator(reward -> this.createRewardItem(player, crate, reward));
         return autoFill.build();
+    }
+
+    @NotNull
+    String getPreviewTitle(@NotNull Crate crate) {
+        return crate.replacePlaceholders().apply(this.title);
+    }
+
+    int getRewardSlotCount() {
+        return this.rewardSlots.length;
+    }
+
+    @NotNull
+    List<Reward> getPreviewRewards(@NotNull Player player, @NotNull Crate crate) {
+        return (this.hideUnavailable ? crate.getRewards(player) : crate.getRewards())
+            .stream().filter(Reward::isRollable).toList();
+    }
+
+    @NotNull
+    NightItem createRewardItem(@NotNull Player player, @NotNull Crate crate, @NotNull Reward reward) {
+        List<String> restrictions = new ArrayList<>();
+        List<String> limits = new ArrayList<>();
+
+        if (reward.fitRequirements(player)) {
+            if (reward.getLimits().isEnabled() && reward.getLimits().isAmountLimited()) {
+                limits.addAll(Replacer.create()
+                    .replace(GENERIC_AMOUNT, () -> String.valueOf(reward.getAvailableRolls(player)))
+                    .apply(this.limitsLore)
+                );
+            }
+        }
+        else {
+            restrictions.addAll(this.noPermissionLore);
+        }
+
+        return NightItem.fromItemStack(reward.getPreviewItem())
+            .ignoreNameAndLore()
+            .setDisplayName(this.rewardName)
+            .setLore(this.rewardLore)
+            .replacement(replacer -> {
+                    replacer
+                        .replace(GENERIC_LIMITS, limits)
+                        .replace(NO_PERMISSION, restrictions)
+                        .replace("%win_limit_amount%", limits)
+                        .replace("%win_limit_cooldown%", Collections.emptyList())
+                        .replace("%win_limit_drained%", Collections.emptyList())
+                        .replace("%win_limit_no_permission%", restrictions)
+                        .replace(reward.replacePlaceholders())
+                        .replace(crate.replacePlaceholders());
+                    if (this.applyPlaceholderAPI) {
+                        replacer.replacePlaceholderAPI(player);
+                    }
+                }
+            );
     }
 
     @Override

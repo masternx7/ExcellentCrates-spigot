@@ -66,6 +66,13 @@
 
     <dependencies>
         <dependency>
+            <groupId>ai.resourcepack</groupId>
+            <artifactId>dialog-engine</artifactId>
+            <version>0.8.3</version>
+            <scope>system</scope>
+            <systemPath>${project.basedir}/../../dialog-engine/build/libs/dialog-engine-0.8.3.jar</systemPath>
+        </dependency>
+        <dependency>
             <groupId>com.github.Anon8281</groupId>
             <artifactId>UniversalScheduler</artifactId>
             <version>0.1.7</version>
